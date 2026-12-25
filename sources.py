@@ -23,8 +23,8 @@ FILES = {
                   "731c5ac602752760c8e48fbffcf8c3b850d9dc2a2aedcf2cc48468fc17b673d1"),
     "text.onnx": (SST + "onnx/model.onnx",
                   "252cf7048af94a1599019fef35961b2bd3d6db13df0b0a4b032b92baeae31939"),
-    "vocab.txt": (SST + "vocab.txt", "fb140275c155a9c7c5a3b3e0e77a9e839594a938"),
-    "config.json": (SST + "config.json", "b57fe5dfcb8ec3f9bab35ed427c3434e3c7dd1ba"),
+    "vocab.txt": (SST + "vocab.txt", "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3"),
+    "config.json": (SST + "config.json", "582122c8f414793d131e10022ce9ba04e3811a9da6389137ee2f18665b4f4d15"),
     "sst2.parquet": (GLUE + "sst2/validation-00000-of-00001.parquet",
                      "a1371f3b3a7b0bcefa8388799a9359dc3ce76c349cc0079507a7991364fd2a9b"),
 }
@@ -38,10 +38,7 @@ def digest(path):
 def verified(path, expected):
     if not path.is_file():
         return False
-    if len(expected) == 64:
-        return digest(path) == expected
-    data = path.read_bytes()
-    return hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest() == expected
+    return digest(path) == expected
 
 
 def fetch(name):

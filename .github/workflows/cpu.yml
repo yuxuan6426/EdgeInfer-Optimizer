@@ -24,6 +24,7 @@ jobs:
       PYTHONUNBUFFERED: '1'
       PYTHONHASHSEED: '6426'
       HF_HUB_DISABLE_TELEMETRY: '1'
+      OLIVE_DISABLE_TELEMETRY: '1'
       PIP_DISABLE_PIP_VERSION_CHECK: '1'
       PIP_NO_CACHE_DIR: '1'
     if: github.event.repository.private == false
@@ -55,3 +56,9 @@ jobs:
       - name: Check upstream Olive search and metrics
         if: always()
         run: timeout 60s python search.py
+      - name: Build and compare image graphs
+        if: always()
+        run: timeout 100s python models.py image
+      - name: Build and compare text graphs
+        if: always()
+        run: timeout 150s python models.py text

@@ -6,3 +6,5 @@ pyarrow==22.0.0
 tokenizers==0.22.2
 transformers==4.57.6
 torch==2.8.0+cpu
+# Olive 0.13.0 imports the legacy LogExportResult name.
+opentelemetry-sdk==1.39.1
