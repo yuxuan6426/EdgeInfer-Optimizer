@@ -11,3 +11,6 @@ work/
 out/
 .env
 .env.*
+replay.json
+.olive-cache/
+.olive-data/
