@@ -12,7 +12,7 @@ ARM = Path("results/cpu-51727569530")
 X64 = Path("results/cpu-51727569593")
 
 
-def check():
+def check(X64, ARM):
     ref = read(X64, "environment")
     target = read(ARM, "environment")
     assert ref["arch"] == "x86_64" and target["arch"] == "aarch64"
@@ -44,4 +44,16 @@ def check():
 
 
 if __name__ == "__main__":
-    check()
+    previous = None
+    for x86, arm in [(X64, ARM), (Path("results/cpu-51729482978"), Path("results/cpu-51729483022"))]:
+        check(x86, arm)
+        vector = []
+        for path in (x86, arm):
+            h = read(path, "text-holdout")["checked"]
+            vector.extend([read(path, "text-graphs")["int8"]["sha256"],
+                           read(path, "manifest")["splits"]["text"]["holdout"]["sha256"],
+                           h[BASE]["hits"], h[TEXT]["hits"], h["int8-t1-g99"]["hits"]])
+        if previous:
+            assert previous == vector, "different INT8 file, input split or item-level correctness"
+            print("REPEAT_MATCH", "same graph, split and per-sample correctness across runs on each architecture")
+        previous = vector

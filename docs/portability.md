@@ -23,3 +23,16 @@ For images, the Xeon retained one-thread FP32. Neoverse-N2 kept the original gra
 Use the [ARM64 workflow](../.github/workflows/arm64.yml) or [x64 workflow](../.github/workflows/cpu.yml) for a new clean run. The [preview recipe](../examples/cpu.json) describes the original x64 measurements. Applying it to a new target requires accuracy validation. A matching graph checksum alone is insufficient.
 
 These observed cases are kept separate from the frozen 48 synthetic tests. Follow-up diagnostics use the fixed split and do not tune against the holdout.
+
+## Replication on two new workers
+
+[Revision 233d13f48e](https://github.com/yuxuan6426/EdgeInfer-Optimizer/commit/233d13f48e60c5b3a9bf555998b03283d7546916) reran the fixed experiment on Neoverse-N2 and a different x86 processor. Each cell compares configurations within a single job. The 437 held-out texts are the same in both rounds.
+
+| CPU | FP32 correct | Two-thread INT8 correct | Text P95 reduction | Published decision | Evidence |
+| --- | ---: | ---: | ---: | --- | --- |
+| AMD EPYC 9V74 | 397 | 395 | 80.26% | INT8 | [run](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51729482978) · [report](../results/cpu-51729482978/summary.json) · [raw](../results/cpu-51729482978) |
+| Arm Neoverse-N2 | 397 | 392 | 85.42% | FP32 | [run](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51729483022) · [report](../results/cpu-51729483022/summary.json) · [raw](../results/cpu-51729483022) |
+
+In the new image run, Neoverse-N2 selected the two-thread rewritten graph at 11.42% median gain. Its original graph with two threads also cleared the threshold. The first Neoverse trial had selected that original graph. Tuning decisions on this very short task can vary even when the held-out correct count stays at 4,953 of 5,001.
+
+Run `python tools/check_portability` after checking each folder's two checksum lists. It compares the held-out correctness of each example across runs and checks that the two repeat experiments used the same INT8 text graph and holdout. The image INT8 graphs differed across architectures in the first pair, so they cannot support a claim about running identical quantized image files.
