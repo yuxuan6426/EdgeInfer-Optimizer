@@ -1,0 +1,39 @@
+name: Sensitivity of CPU evidence
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/resample'
+      - '.github/workflows/sensitivity.yml'
+      - 'results/cpu-*/SOURCE.SHA256'
+      - 'review.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: edgeinfer-cpu
+  cancel-in-progress: false
+jobs:
+  sensitivity:
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11.18'
+      - name: Resample paired timings and agreement on the holdout
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -m1 'model name' /proc/cpuinfo
+          nproc
+          timeout 90s python -m pip install --no-cache-dir --only-binary=:all: numpy==1.26.4
+          timeout 150s python tools/resample results/cpu-* | tee "$RUNNER_TEMP/analysis.log"
+          grep '^SENSITIVITY ' "$RUNNER_TEMP/analysis.log" | sha256sum

@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Post-hoc sensitivity of a fixed choice to resampling. Requires only NumPy."""
+from pathlib import Path
+import hashlib
+import json
+import sys
+import numpy as np
+
+here = Path(__file__).resolve().parent
+sys.path.insert(0, str(here.parent if here.name == "tools" else here))
+from review import read, verify
+
+B = 10000
+SEED = 6426
+
+
+def intervals(a):
+    return [round(float(v), 3) for v in np.percentile(a, [2.5, 50, 97.5])]
+
+
+def latency(attempt):
+    # Resample whole pairs, separately within each AB or BA stratum and round.
+    gains = []
+    for r in attempt["rounds"]:
+        rng = np.random.RandomState(r["seed"])
+        order = np.array(list(r["order"]))
+        a, b = np.array(r["a"]), np.array(r["b"])
+        bands = [np.flatnonzero(order == label) for label in "ab"]
+        assert len(bands[0]) == len(bands[1]) == len(a) // 2
+        blocks = []
+        for _ in range(B // 200):
+            index = np.hstack([rng.choice(k, (200, len(k)), replace=True) for k in bands])
+            blocks.append(100 * (1 - np.percentile(b[index], 95, axis=1) /
+                                  np.percentile(a[index], 95, axis=1)))
+        gains.append(np.hstack(blocks))
+    g = np.vstack(gains)
+    assert g.shape == (3, B)
+    middle = np.median(g, axis=0)
+    stable = (g.min(axis=0) > 0) & (middle >= 5)
+    return intervals(middle), int(stable.sum())
+
+
+def accuracy(hold, name):
+    # Paired multinomial bootstrap of the empirical net counts, avoiding
+    # an unnecessary B by n matrix of image labels.
+    def bits(key):
+        return np.array(list(hold[key]["hits"]), dtype=np.int32)
+    delta = bits("fp32-t1-g99") - bits(name)
+    counts = np.bincount(delta + 1, minlength=3)
+    outcomes = np.random.RandomState(SEED).multinomial(len(delta), counts / len(delta), size=B)
+    loss = outcomes[:, 2] - outcomes[:, 0]
+    return dict(recovered=int(counts[0]), lost=int(counts[2]),
+                loss_pp=intervals(100 * loss / len(delta)),
+                within_1pp=int((100 * loss <= len(delta)).sum()))
+
+
+def check(folder):
+    lines = (folder / "SOURCE.SHA256").read_text().splitlines()
+    assert len(lines) == 12
+    assert len({s.split()[-1] for s in lines}) == 12
+    for line in lines:
+        signature, name = line.split()
+        assert Path(name).name == name and name.endswith(".json")
+        assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == signature
+    chosen = verify(folder)
+    result = {"run": read(folder, "environment")["run"], "resamples": B, "seed": SEED}
+    for task in ("image", "text"):
+        paired = read(folder, task + "-selection")["tested"]
+        candidates = {}
+        for name in sorted(paired):
+            quantiles, passes = latency(paired[name][-1])
+            candidates[name] = dict(gain_pct=quantiles, meets_latency_rule=passes)
+        checked = read(folder, task + "-holdout")["checked"]
+        accuracy_names = sorted({"int8-t1-g99", chosen[task]} - {"fp32-t1-g99"})
+        result[task] = dict(latency=candidates, selected=chosen[task],
+                            quality={k: accuracy(checked, k) for k in accuracy_names})
+    return result
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        raise SystemExit("Use python tools/resample results/cpu-*")
+    for item in sys.argv[1:]:
+        print("SENSITIVITY", json.dumps(check(Path(item)), separators=(",", ":"), sort_keys=True))
