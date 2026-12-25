@@ -1,0 +1,54 @@
+name: Restore CPU choices
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'examples/restore'
+      - 'examples/cpu.json'
+      - '.github/workflows/restore.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: edgeinfer-cpu
+  cancel-in-progress: false
+jobs:
+  cpu:
+    env:
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_WAIT_POLICY: PASSIVE
+      TOKENIZERS_PARALLELISM: 'false'
+      PYTHONUNBUFFERED: '1'
+      PYTHONHASHSEED: '6426'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      OLIVE_DISABLE_TELEMETRY: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      PIP_NO_CACHE_DIR: '1'
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11.18'
+      - name: Verify the published measurements
+        run: |
+          for folder in results/cpu-*; do
+            if [ -d "$folder" ]; then
+              (cd "$folder"; sha256sum -c SOURCE.SHA256)
+              (cd "$folder"; sha256sum -c SHA256SUMS)
+            fi
+          done
+      - name: Install CPU-only dependencies and validate their versions
+        run: |
+          timeout 180s python -m pip install --no-deps --only-binary=:all: --index-url https://download.pytorch.org/whl/cpu torch==2.8.0+cpu
+          timeout 300s python -m pip install --only-binary=:all: -r requirements.txt -c requirements-cpu.lock
+          python -m pip check
+          python -m pip list --format=freeze | sort | sed 's/^/DEP /'
+      - name: Recreate selected models and compare every holdout outcome
+        run: timeout 300s python examples/restore

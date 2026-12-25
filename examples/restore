@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Restore the two measured CPU choices on a clean reference worker."""
+import json
+from pathlib import Path
+import sys
+
+if not __debug__ or not Path("examples/cpu.json").is_file():
+    raise SystemExit("From the repository root use python examples/restore with assertions enabled.")
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from models import quantize_text
+from review import read, verify
+from screen import predict
+from sources import CPU, FILES, WORK, digest, fetch, fingerprint, rows
+from worker import key, model_path
+
+
+def main():
+    choices = json.loads(Path("examples/cpu.json").read_text())
+    assert choices["provider"] == CPU
+    runs = [Path("results") / ("cpu-" + run) for run in choices["runs"]]
+    assert runs
+    for folder in runs:
+        winners = verify(folder)
+        for task, name in winners.items():
+            assert name == choices[task]["id"] == key(choices[task]["config"])
+    WORK.mkdir(exist_ok=True)
+    for name in FILES:
+        fetch(name)
+    original = model_path("text", "fp32")
+    dest = model_path("text", "int8")
+    if dest.exists() and digest(dest) != choices["text"]["sha256"]:
+        raise FileExistsError("Use a clean work directory to preserve your existing graph.")
+    if not dest.exists():
+        quantize_text(original, dest)
+    for task in ("image", "text"):
+        item = choices[task]
+        path = model_path(task, item["config"]["variant"])
+        assert digest(path) == item["sha256"], "graph differs from the CPU preview"
+        data = rows(task)["holdout"]
+        _, hits, _ = predict(task, item["config"], data)
+        for folder in runs:
+            split = read(folder, "manifest")["splits"][task]["holdout"]
+            assert fingerprint(data) == split["sha256"]
+            record = read(folder, task + "-holdout")["checked"][item["id"]]
+            assert hits == record["hits"], "different holdout predictions relative to labels"
+        print("RESTORED", task, path, item["id"], hits.count("1"), "/", len(hits),
+              "graph and correctness vectors match", len(runs), "runs")
+
+
+if __name__ == "__main__":
+    main()
