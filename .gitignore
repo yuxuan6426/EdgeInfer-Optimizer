@@ -1,0 +1,13 @@
+__pycache__/
+.venv/
+*.pyc
+*.onnx
+*.onnx.data
+*.npz
+*.npy
+*.parquet
+smoke.json
+work/
+out/
+.env
+.env.*
