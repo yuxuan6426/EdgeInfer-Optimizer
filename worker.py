@@ -2,7 +2,6 @@
 from collections import Counter
 import json
 from pathlib import Path
-import resource
 import sys
 from time import perf_counter_ns
 
@@ -53,7 +52,7 @@ def forward(sess, inputs):
 
 
 def measure(kind, cfg):
-    data = rows(kind)["search"][:100]
+    data = rows(kind)["search"]
     start = perf_counter_ns()
     sess = session(kind, cfg)
     create = perf_counter_ns() - start
@@ -61,10 +60,12 @@ def measure(kind, cfg):
     cold, _ = forward(sess, inputs[0])
     for values in inputs[:20]:
         sess.run(None, values)
-    samples = [forward(sess, v)[0] for v in inputs[20:]]
+    samples = [forward(sess, v)[0] for v in inputs[20:100]]
     # Whole-process high-water mark, including data preparation and ORT,
     # captured before a separate diagnostic session is created.
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    # Linux wait4/getrusage high-water marks can include the pre-exec parent.
+    peak = int(next(line for line in Path("/proc/self/status").read_text().splitlines()
+                    if line.startswith("VmHWM:")).split()[1])
     del sess
     diag = session(kind, cfg, trace=True)
     assigned = Counter((sub.ep_name, n.op_type)

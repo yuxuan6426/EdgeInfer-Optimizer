@@ -5,7 +5,9 @@ on:
     paths:
       - '**.py'
       - 'requirements*.txt'
-      - 'fixtures/**'
+      - 'requirements-cpu.lock'
+      - 'docs/decisions.csv'
+      - 'run.sh'
       - '.github/workflows/cpu.yml'
   workflow_dispatch:
 permissions:
@@ -29,7 +31,7 @@ jobs:
       PIP_NO_CACHE_DIR: '1'
     if: github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 27
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -37,30 +39,11 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.11.18'
-      - name: Verify the ORT CPU example numerically
-        run: |
-          timeout 120s python -m pip install -q --no-cache-dir --only-binary=:all: numpy==1.26.4 onnxruntime==1.24.4
-          timeout 40s python smoke.py
-          test -s smoke.json
-          cat smoke.json >> "$GITHUB_STEP_SUMMARY"
-      - name: Replay immutable public records and test the percentile boundary
-        run: timeout 90s python replay.py
       - name: Install CPU-only dependencies and validate their versions
         run: |
           timeout 180s python -m pip install --no-deps --only-binary=:all: --index-url https://download.pytorch.org/whl/cpu torch==2.8.0+cpu
           timeout 300s python -m pip install --only-binary=:all: -r requirements.txt -c requirements-cpu.lock
           python -m pip check
           python -m pip list --format=freeze | sort | sed 's/^/DEP /'
-      - name: Verify pinned models, disjoint evaluation splits and label mapping
-        run: timeout 300s python sources.py
-      - name: Check upstream Olive search and metrics
-        run: timeout 60s python search.py
-      - name: Build and compare image graphs
-        run: timeout 100s python models.py image
-      - name: Build and compare text graphs
-        run: timeout 150s python models.py text
-      - name: Compare the three CPU rankings on MNIST
-        run: timeout 240s python screen.py image
-      - name: Compare the three CPU rankings on SST-2
-        if: always()
-        run: timeout 540s python screen.py text
+      - name: Rebuild both models, run paired tests and replay the decisions
+        run: timeout 1800s bash run.sh

@@ -11,14 +11,12 @@ from onnxruntime.quantization import (
     CalibrationDataReader, CalibrationMethod, QuantFormat, QuantType, quantize_static,
 )
 
-from sources import CPU, OUT, WORK, digest, feed, rows
+from sources import CPU, OUT, digest, feed, rows
+from worker import model_path as path_for
 
 # The reference and rewrite must agree on logits, not just their argmax.
 TOLERANCE = {"image": {"atol": 1e-5, "rtol": 1e-4},
              "text": {"atol": 1e-4, "rtol": 1e-4}}
-
-
-from worker import model_path as path_for
 
 
 def inspect_graph(path):
