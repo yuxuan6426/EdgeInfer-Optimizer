@@ -30,6 +30,17 @@ The ten GitHub jobs used the standard Linux runner image `ubuntu-24.04`, build `
 
 - SCNet H002, shared 7285H 32C / 128 GB queue, one allocated core per check, Python 3.8.10. The first job confirmed the percentile boundary at 200 and 400 samples. The second verified the Git blob identities of the reviewer and both manifests, verified all 24 SHA-256 records and reproduced both final choices from stored timings. These checks measured no inference latency.
 
+## Follow-up experiments
+
+| Platform | Worker | Scope and evidence |
+| --- | --- | --- |
+| SCNet H002 | 7285H queue, one CPU core | Recomputed [sensitivity estimates](sensitivity.md) from both stored trials with NumPy 1.24.4. Output matched the GitHub worker byte for byte. |
+| Intern InkStone | 4 CPU cores, 16 GB, aarch64 | Offline review of both CPU runs, a PyTorch 2.7.1+cpu numerical check and a second PyTorch check of a 16×768 by 768×3072 product. ONNX Runtime was unavailable in this image. |
+| SCNet D003 | BW 64 GB DCU, gfx936, DTK 25.04.4 | [Nine synthetic projections](hip.md). A multi-target compile hit the time limit. A strict targeted build exposed a transcription error in the record. The corrected record passed a fresh comparison. |
+| GitHub Actions | Neoverse-N2, Xeon 6975P-C, EPYC 9V74 | [Two matched pairs](portability.md), each at a shared source revision. [Independent replay](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51731623666) on EPYC 9V74 compared all six CPU reports. |
+| GitHub Actions | AMD EPYC 7763 | [OpenVINO CPU probe](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51729483084) verified FP32 outputs and a fully assigned fused subgraph on all tested widths. |
+| GitHub Actions | Intel Xeon Platinum 8573C | [GPU package preflight](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51730427956) checked download metadata and a source archive. The runner had no CUDA device. |
+
 ## How to trace a later commit
 
 Open its full commit message. `Compute-Platform` identifies the service and `Compute-Target` names the provider class or measured device. `Validation` states what actually ran. `Evidence` points to the exact run or checked inputs. A submitted job is pending until its result is available. When a push starts a job, its final run URL becomes available after the commit exists. Use the check attached to that revision, then follow the evidence in the result commit.
