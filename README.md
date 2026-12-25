@@ -5,7 +5,39 @@
 
 **Which ONNX configuration would you actually deploy?** Compare the native Olive tuning mean, mean on a matched trace and single-request P95. Then confirm the finalists against FP32 on the same CPU. A smaller model can lose on both latency and accuracy.
 
-[中文说明](docs/zh.md) · [Protocol](docs/protocol.md) · [Inputs and licenses](THIRD_PARTY.md) · [Public-record example](examples/replay.json)
+[中文说明](docs/zh.md) · [Changes](CHANGELOG.md) · [Protocol](docs/protocol.md) · [Inputs and licenses](THIRD_PARTY.md) · [Public-record example](examples/replay.json)
+
+## CPU preview · two clean runs
+
+On two standard hosted x86-64 workers reporting AMD EPYC 9V74, both runs chose the original graph for handwritten digits and a dynamic INT8 model for sentiment. The reference uses one thread with all ORT graph optimizations. Numbers below are the median of three paired P95 improvements in each run. A negative number means higher latency.
+
+| Comparison against one-thread FP32 | Run A | Run B | Correct on holdout | Decision |
+| --- | ---: | ---: | ---: | --- |
+| MNIST-12 · rewritten FP32, one thread | −1.07% | −0.41% | 4,953 / 5,001 | Keep original |
+| DistilBERT · dynamic INT8, one thread | 67.59% | 67.74% | 395 / 437 | Same-thread comparison |
+| DistilBERT · dynamic INT8, two threads | **78.54%** | **80.19%** | 395 / 437 | Selected with two threads |
+
+Sentiment FP32 got 397 / 437 correct. INT8 lost two correct outcomes overall, a 0.458 percentage point drop. The larger gain includes the effect of changing threads. The digit model shrank from 26,143 to 19,931 bytes after static quantization, yet its one-thread screening P95 in run B grew from 0.0371 to 0.0758 ms. It missed the shortlist. In that same run, the matched mean favored the rewritten digit model while the P95 favored the original. Paired confirmation kept the original.
+
+| Evidence | Download or inspect |
+| --- | --- |
+| A · [Run 51718178283](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51718178283) | [HTML](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/main/results/cpu-51718178283/report.html?raw=1) · [CSV](results/cpu-51718178283/decisions.csv) · [JSON](results/cpu-51718178283/summary.json) · [Traces](results/cpu-51718178283) |
+| B · [Run 51719683471](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51719683471) | [HTML](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/main/results/cpu-51719683471/report.html?raw=1) · [CSV](results/cpu-51719683471/decisions.csv) · [JSON](results/cpu-51719683471/summary.json) · [Traces](results/cpu-51719683471) |
+
+Save the self-contained HTML to read the full tables offline. Each run has 24 rows, raw nanoseconds, device events, input digests and checksums. [Replaying both runs](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51720854562) verifies the published files with Python's standard library. The [48 predeclared fixtures](docs/decisions.csv) produced 32 correct decisions and 16 abstentions, including zero false approvals among 20 high-risk cases. These are regression tests of the recipe. We reuse the existing optimizers.
+
+### Use the measured settings
+
+[examples/cpu.json](examples/cpu.json) holds the selected configurations and graph digests. In a clean remote environment with the reference dependencies below, run `python examples/restore`. It fetches the pinned inputs, regenerates only the chosen transformation, checks both graph hashes and checks the full holdout correctness pattern against both published runs. The graphs stay in `work/image.onnx` and `work/text-int8.onnx`. Reuse [worker.session](worker.py) for the measured runtime settings. The [clean restoration test](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51720912277) matched both runs. Choose **Actions → Restore CPU choices** to repeat this check on a public fork.
+
+Use **Actions → Replay published evidence** to check the tables without downloading weights. To do the same on an offline remote worker with a verified checkout, run the following from its repository root.
+
+```bash
+for dir in results/cpu-*; do
+  (cd "$dir" && sha256sum -c SOURCE.SHA256 && sha256sum -c SHA256SUMS) || exit 1
+  python review.py "$dir" || exit 1
+done
+```
 
 ## What this experiment tests
 
@@ -14,7 +46,7 @@
 | Handwritten digits | MNIST-12 | Basic ORT graph rewrite, separate static QDQ INT8 with MinMax calibration | Top-1 on real digits, CPU kernel placement and paired P95 |
 | English sentiment | DistilBERT SST-2 | Basic ORT graph rewrite, separate dynamic per-channel INT8 using Olive | True labels, length-bucketed inputs and paired P95 |
 
-The grid has 12 cells per task including the baseline. Use the existing [Olive sampler and metrics](search.py), [Olive tuning pass](native.py), [ORT quantizer](models.py) and [ORT timing helper](screen.py). Keep a common candidate list. Benchmark only configurations within one percentage point of FP32 accuracy. Confirm the top three alternatives using A/A controls and randomly balanced AB/BA order in fresh sessions. A configuration must improve every round and achieve at least 5% median improvement, with a disjoint final accuracy check. See the [predeclared measurement protocol](docs/protocol.md).
+The grid has 12 cells per task including the baseline. The recipe uses the existing [Olive sampler and metrics](search.py), [Olive tuning pass](native.py), [ORT quantizer](models.py) and [ORT timing helper](screen.py). It benchmarks configurations within one percentage point of FP32 accuracy. It confirms the top three alternatives using A/A controls and randomly balanced AB/BA order in fresh sessions. A configuration must improve every round and achieve at least 5% median improvement, with a disjoint final accuracy check. See the [predeclared measurement protocol](docs/protocol.md).
 
 ## Reproduce on a hosted CPU
 

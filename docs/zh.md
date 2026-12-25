@@ -2,7 +2,34 @@
 
 给定一个分类模型，什么时候值得从 FP32 切到 INT8？项目把同一组候选交给三种方法排序，再用配对复测、真实标签和算子执行记录检查推荐结论。
 
-[运行记录](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/workflows/cpu.yml) · [实验约定](protocol.md) · [数据与许可](../THIRD_PARTY.md) · [48 个预设样例](decisions.csv)
+[运行记录](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/workflows/cpu.yml) · [版本记录](../CHANGELOG.md) · [实验约定](protocol.md) · [数据与许可](../THIRD_PARTY.md) · [48 个预设样例](decisions.csv)
+
+## 两次独立验收
+
+两台运行器均报告 AMD EPYC 9V74，可用 4 个逻辑核心。两次都保留原始 MNIST-12，文本分类则选用双线程动态 INT8。下表以单线程 FP32、全部图优化为基线，列出各次运行中三轮配对 P95 改善率的中位数。负值代表变慢。
+
+| 复测方案 | 第一次 | 第二次 | 留出集正确数 | 结论 |
+| --- | ---: | ---: | ---: | --- |
+| MNIST-12 改写后 FP32，单线程 | −1.07% | −0.41% | 4,953 / 5,001 | 保留原图 |
+| DistilBERT 动态 INT8，单线程 | 67.59% | 67.74% | 395 / 437 | 同线程对照 |
+| DistilBERT 动态 INT8，双线程 | **78.54%** | **80.19%** | 395 / 437 | 本次选择 |
+
+原始文本模型在留出集上答对 397 条。量化后少答对 2 条，准确率下降 0.458 个百分点。双线程一行同时改变了量化方式与线程数。第二次验收中，双线程候选三轮 P95 分别为 11.11、12.35、11.13 毫秒，对应的单线程原版为 56.15、56.11、56.19 毫秒。
+
+图像模型体现了保留基线的价值。静态 INT8 模型从 26,143 字节缩至 19,931 字节，第二次验收同线程短测 P95 却从 0.0371 增至 0.0758 毫秒，未进入前三。相同短测记录的平均值优先选择改写图，P95 优先选择原图。配对复测显示改写的收益无法稳定复现。
+
+| 证据 | 报告与数据 |
+| --- | --- |
+| 第一次 · [运行 51718178283](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51718178283) | [HTML](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/main/results/cpu-51718178283/report.html?raw=1) · [CSV](../results/cpu-51718178283/decisions.csv) · [JSON](../results/cpu-51718178283/summary.json) · [逐次记录](../results/cpu-51718178283) |
+| 第二次 · [运行 51719683471](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51719683471) | [HTML](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/main/results/cpu-51719683471/report.html?raw=1) · [CSV](../results/cpu-51719683471/decisions.csv) · [JSON](../results/cpu-51719683471/summary.json) · [逐次记录](../results/cpu-51719683471) |
+
+HTML 可单独保存后离线阅读。CSV 给出每次验收的 24 个候选，JSON 保留准确率、两侧绝对延迟和最终配置。[新运行器已复核两组报告](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51720854562)。48 个预设样例中 32 项可判定且全部正确，16 项证据不足，20 项高风险案例零误放。现阶段沿用 Olive 和 ONNX Runtime，仓库提供可复现的实验与判断依据。
+
+## 直接复用本次配置
+
+- 只想查验报告时，运行 **Actions → Replay published evidence**，无需模型和数据。
+- [重建测试](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51720912277)已通过。想重建推荐图时，运行 **Actions → Restore CPU choices**。也可在干净的参考远端环境安装下方依赖后执行 `python examples/restore`。脚本读取[公开配置](../examples/cpu.json)，核对模型摘要及逐样本判断是否正确，再与两次运行的留出记录逐一比对。模型留在远端的 `work/image.onnx` 和 `work/text-int8.onnx`。
+- 需要重新选择线程或量化方式时，使用下方完整验收流程。换设备后请重测。
 
 ## 如何复现
 
@@ -12,7 +39,7 @@
 
 ## 如何读结果
 
-- 以一个请求为单位，从输入张量就绪量到输出返回。预处理、会话建立、首次推理与预热分开记录。吞吐量为串行服务速率。峰值内存包含进程本身、加载器和输入。
+- 以一个请求为单位，从输入张量就绪开始，计至输出同步返回。预处理、会话建立、首次推理与预热分开记录。吞吐量为串行服务速率。峰值内存包含进程本身、加载器和输入。
 - 图像采用 MNIST-12，静态 INT8 使用训练集的 128 张图校准。文本使用 DistilBERT SST-2 和 GLUE 验证集，按固定长度分桶，动态 INT8 不使用校准集。两项任务均在选定配置后才检查留出集。文本留出集是本试验内部划分，无法代表官方隐藏测试集。
 - 首轮对每个任务生成 12 组配置。每组先测真实精度，准确率下降超过 1 个百分点即淘汰。记录 Olive 在一条真实输入上的平均值，再用相同的 80 次请求比较均值和 P95。两种均值的输入范围不同。
 - 以单线程、全部图优化的原始 FP32 为基线。对短测 P95 靠前的三个替代方案独立复测。先测两次相同配置的差异，再均衡交换原版与候选的先后顺序。每组每轮预热 20 次、采样至少 200 次，三轮均改善且改善率中位数至少 5% 才通过性能门槛。
