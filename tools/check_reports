@@ -1,0 +1,55 @@
+"""CI-only checks for the rendered, self-contained result bundle."""
+import csv
+import hashlib
+from html.parser import HTMLParser
+import json
+from pathlib import Path
+import sys
+
+
+class Structure(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.sections = self.tables = self.chosen = 0
+
+    def handle_starttag(self, tag, attrs):
+        assert tag not in {"script", "iframe", "img", "object", "link", "embed"}
+        assert not any(k.startswith("on") or k in ("src", "href") for k, v in attrs)
+        self.sections += tag == "section"
+        self.tables += tag == "table"
+        self.chosen += tag == "tr" and ("class", "chosen") in attrs
+
+
+def validate(folder):
+    html = (folder / "report.html").read_text()
+    page = Structure()
+    page.feed(html)
+    page.close()
+    assert page.sections == 2 and page.tables == 6 and page.chosen >= 4
+    assert "MNIST-12" in html and "DistilBERT SST-2" in html and "\ufffd" not in html
+    assert "http://" not in html and "https://" not in html
+    with (folder / "decisions.csv").open() as file:
+        rows = list(csv.DictReader(file))
+    assert len(rows) == 24 and sum(int(r["selected"]) for r in rows) == 2
+    report = json.loads((folder / "summary.json").read_text())
+    assert report["environment"]["run"] == folder.name.removeprefix("cpu-")
+    for task, result in report["tasks"].items():
+        assert result["winner"] in html
+        assert result["winner"] == next(r["config"] for r in rows
+                                        if r["task"] == task and r["selected"] == "1")
+    print("VERIFIED_HTML", folder.name, page.tables, "tables and", len(rows), "configurations")
+
+
+def describe(folder):
+    for name in ("report.html", "summary.json", "decisions.csv", "SHA256SUMS"):
+        payload = (folder / name).read_bytes()
+        body = json.dumps(payload.decode("utf-8"), ensure_ascii=True)
+        for i in range(0, len(body), 2000):
+            print(f"REPORT_FILE {folder.name} {name} {i} {body[i:i+2000]}")
+        print("REPORT_END", folder.name, name, len(body), hashlib.sha256(payload).hexdigest())
+
+
+if __name__ == "__main__":
+    path = Path(sys.argv[1])
+    validate(path)
+    describe(path)

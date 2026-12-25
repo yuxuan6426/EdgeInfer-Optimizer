@@ -1,0 +1,36 @@
+name: Replay published evidence
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'results/**'
+      - '.github/workflows/replay.yml'
+      - 'tools/check_reports'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: edgeinfer-cpu
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11.18'
+      - name: Verify hashes, recompute verdicts and check static reports
+        run: |
+          set -eu
+          for run in results/cpu-*; do
+            (cd "$run"; sha256sum -c SOURCE.SHA256)
+            if [ -f "$run/SHA256SUMS" ]; then (cd "$run"; sha256sum -c SHA256SUMS); fi
+            timeout 30s python report.py "$run"
+            timeout 30s python tools/check_reports "$run"
+          done
+          git diff --exit-code -- results
