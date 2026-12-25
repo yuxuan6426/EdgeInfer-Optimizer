@@ -12,6 +12,7 @@ out/
 .env
 .env.*
 replay.json
+!results/cpu-*/replay.json
 .olive-cache/
 .olive-data/
 .bootstrap/
