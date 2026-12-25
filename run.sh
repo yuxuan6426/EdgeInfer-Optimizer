@@ -17,3 +17,5 @@ for task in image text; do
 done
 timeout 40s python review.py
 timeout 40s python evidence.py
+timeout 40s python report.py
+timeout 10s python tools/summary.py

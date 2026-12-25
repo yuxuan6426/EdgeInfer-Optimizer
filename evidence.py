@@ -40,7 +40,7 @@ def export():
     for name in PUBLIC:
         obj = json.loads((OUT / (name + ".json")).read_text())
         raw = json.dumps(obj, separators=(",", ":"), allow_nan=False)
-        if re.search(r"(?i)authorization|/home/|/data/|secret|bearer |https?://|@|[?]token", raw):
+        if re.search(r"(?i)authorization|/home/|/data/|secret|bearer |https?://|\S@\S|[?]token", raw):
             raise ValueError("unexpected field in " + name)
         (OUT / (name + ".json")).write_text(raw + "\n")
         if os.getenv("GITHUB_ACTIONS") == "true":

@@ -6,7 +6,6 @@ from olive.passes.olive_pass import create_pass_from_dict
 from olive.passes.onnx.session_params_tuning import OrtSessionParamsTuning
 
 from sources import WORK
-
 from worker import POOL
 
 
