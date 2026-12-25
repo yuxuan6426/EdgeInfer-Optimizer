@@ -7,6 +7,10 @@
 
 [中文说明](docs/zh.md) · [Changes](CHANGELOG.md) · [Compute history](docs/compute.md) · [Protocol](docs/protocol.md) · [Inputs and licenses](THIRD_PARTY.md) · [Public-record example](examples/replay.json)
 
+## Portability check · the same INT8 file crosses the accuracy limit
+
+**Do not assume the x64 choice transfers to ARM.** On [Neoverse-N2](results/cpu-51727569530) the two-thread INT8 sentiment candidate reduced P95 by 85.29% and lost 5 of 437 held-out labels on net. The 1.14 percentage point drop exceeded the one-point limit, so the decision was FP32. On [Xeon 6975P-C](results/cpu-51727569593) the same INT8 graph lost 2 on net and passed. Both jobs used the same commit. [Inspect the comparison](docs/portability.md).
+
 ## CPU preview · two clean runs
 
 On two standard hosted x86-64 workers reporting AMD EPYC 9V74, both runs chose the original graph for handwritten digits and a dynamic INT8 model for sentiment. The reference uses one thread with all ORT graph optimizations. Numbers below are the median of three paired P95 improvements in each run. A negative number means higher latency.

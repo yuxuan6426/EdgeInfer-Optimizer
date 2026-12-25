@@ -1,0 +1,25 @@
+# Can the same ONNX file cross the one-point accuracy limit?
+
+**Yes, on the two CPU workers below.** The same dynamic INT8 model passed on one and failed on the other. This is a result for these runtime builds, hardware and examples. The measurements alone cannot establish the cause or generalize to every ARM or x86 CPU.
+
+Both jobs used [revision 68ae366c45](https://github.com/yuxuan6426/EdgeInfer-Optimizer/commit/68ae366c452ccbe4f8578ce661ff05c4b72888d8), Python 3.11.18, ONNX Runtime 1.24.4, Olive 0.13.0 and four logical cores. They generated an INT8 text file with SHA-256 `7a24c16902c26b9f8b71aeade5eff42a2e443e686436549b4cd2f399dcc008bd`. Each comparison is against the **same worker's** single-thread FP32 model.
+
+| CPU | FP32 correct | INT8 correct | Net loss in points | Two-thread INT8 P95 reduction | Final text choice |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Intel Xeon 6975P-C | 397 / 437 | 395 / 437 | 0.458 | 78.18% | INT8, two threads |
+| Arm Neoverse-N2 | 397 / 437 | 392 / 437 | 1.144 | 85.29% | FP32, one thread |
+
+For 437 examples the one-point gate permits losing up to four correct judgments. Five triggers the fallback. Single-thread and two-thread INT8 had the same number correct within each worker. The search winner was frozen before the holdout in both runs. The ARM trial stopped at the original model after the quality failure.
+
+For images, the Xeon retained one-thread FP32. Neoverse-N2 kept the original graph with two threads and an 8.64% median reduction. The rewritten two-thread model led the short ARM screen. Its initial 200-pair test had a percentile conflict. With 400 pairs the first round was slower, preventing a recommendation.
+
+## Reproduce and inspect
+
+| Worker | Live run | HTML | Raw records |
+| --- | --- | --- | --- |
+| Xeon | [51727569593](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51727569593) | [download](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/main/results/cpu-51727569593/report.html?raw=1) | [inputs](../results/cpu-51727569593/manifest.json) · [graph](../results/cpu-51727569593/text-graphs.json) · [timings](../results/cpu-51727569593/text-selection.json) · [holdout](../results/cpu-51727569593/text-holdout.json) |
+| Neoverse | [51727569530](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51727569530) | [download](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/main/results/cpu-51727569530/report.html?raw=1) | [inputs](../results/cpu-51727569530/manifest.json) · [graph](../results/cpu-51727569530/text-graphs.json) · [timings](../results/cpu-51727569530/text-selection.json) · [holdout](../results/cpu-51727569530/text-holdout.json) |
+
+Use the [ARM64 workflow](../.github/workflows/arm64.yml) or [x64 workflow](../.github/workflows/cpu.yml) for a new clean run. The [preview recipe](../examples/cpu.json) describes the original x64 measurements. Applying it to a new target requires accuracy validation. A matching graph checksum alone is insufficient.
+
+These observed cases are kept separate from the frozen 48 synthetic tests. Follow-up diagnostics use the fixed split and do not tune against the holdout.

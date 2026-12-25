@@ -4,7 +4,11 @@
 
 [运行记录](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/workflows/cpu.yml) · [版本记录](../CHANGELOG.md) · [逐次提交与算力](compute.md) · [实验约定](protocol.md) · [数据与许可](../THIRD_PARTY.md) · [48 个预设样例](decisions.csv)
 
-## 两次独立验收
+## 新发现 · 相同的量化文件在 ARM 上触发回退
+
+[Neoverse-N2](../results/cpu-51727569530) 上的双线程 INT8 文本候选将 P95 降低 85.29%，最终留出集却只答对 392 / 437 条，原模型答对 397 条。准确率下降约 1.14 个百分点，按事先约定保留原始 FP32。[Xeon 6975P-C](../results/cpu-51727569593) 上的相同 INT8 文件答对 395 条，通过精度门槛。选择部署配置时需要在目标设备复测。[实测对照与报告](portability.md)
+
+## 初版的两次独立验收
 
 两台运行器均报告 AMD EPYC 9V74，可用 4 个逻辑核心。两次都保留原始 MNIST-12，文本分类则选用双线程动态 INT8。下表以单线程 FP32、全部图优化为基线，列出各次运行中三轮配对 P95 改善率的中位数。负值代表变慢。
 
