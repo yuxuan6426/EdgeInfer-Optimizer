@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Probe one installed EP against reference FP32 on each real input shape."""
+from pathlib import Path
+import json
+import sys
+
+import numpy as np
+import onnxruntime as ort
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from models import TOLERANCE
+from sources import CPU, feed, prepare, rows
+from worker import BASE, device_status, endpoints, measure, session
+
+
+def probe(task, provider):
+    cfg = dict(BASE, provider=provider)
+    unique = {}
+    for _, x, _ in rows(task)["search"]:
+        unique.setdefault(x[0].shape[-1], x)
+    baseline = session(task, BASE)
+    candidate = session(task, cfg)
+    discrepancies = {}
+    for size, batch in sorted(unique.items()):
+        inputs = feed(task, baseline, batch)
+        a, = baseline.run(None, inputs)
+        b, = candidate.run(None, inputs)
+        assert a.shape == b.shape and np.isfinite(b).all()
+        discrepancies[size] = float(np.abs(a - b).max())
+        np.testing.assert_allclose(a, b, **TOLERANCE[task])
+    del baseline, candidate
+    observed = measure(task, cfg)
+    evidence = {k: observed[k] for k in ("registered", "assigned", "executed", "shapes")}
+    print("TRACE", task, json.dumps(evidence, sort_keys=True))
+    print("PROBE", task, provider, "max_abs", discrepancies, "core_status",
+          device_status(observed, provider))
+    assert observed["shapes"] == len(unique)
+    assert all(any(k.startswith(provider + "/") and n > 0 for k, n in observed[f].items())
+               for f in ("assigned", "executed")), "missing provider evidence"
+
+
+if __name__ == "__main__":
+    if not __debug__ or len(sys.argv) != 2:
+        raise SystemExit("Use python tools/provider-probe <exact ORT provider name>")
+    ep = sys.argv[1]
+    if ep == CPU:
+        raise SystemExit("Choose a second provider to compare with CPU")
+    print("ORT", ort.__version__, ep, ort.get_available_providers())
+    print("REQUESTED", endpoints(dict(BASE, provider=ep)))
+    prepare()
+    for task in ("image", "text"):
+        probe(task, ep)

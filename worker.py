@@ -24,6 +24,27 @@ def model_path(kind, variant):
     return WORK / f"{kind}{suffix}.onnx"
 
 
+def endpoints(cfg):
+    """Only use an explicitly requested device. Check again after session creation."""
+    ep = cfg.get("provider", CPU)
+    if ep == CPU:
+        return [CPU]
+    if ep not in ort.get_available_providers():
+        raise RuntimeError("requested provider unavailable: " + ep)
+    if ep == "OpenVINOExecutionProvider":
+        options = {"device_type": "CPU", "load_config": json.dumps({"CPU": {
+            "INFERENCE_PRECISION_HINT": "f32", "NUM_STREAMS": "1",
+            "INFERENCE_NUM_THREADS": str(cfg["threads"])}})}
+    elif ep == "CUDAExecutionProvider":
+        options = {"device_id": "0", "use_tf32": "0", "cudnn_conv_algo_search": "HEURISTIC",
+                   "do_copy_in_default_stream": "1"}
+    elif ep in ("MIGraphXExecutionProvider", "CANNExecutionProvider"):
+        options = {"device_id": "0"}
+    else:
+        raise ValueError("provider has no reviewed configuration")
+    return [(ep, options), CPU]
+
+
 def session(kind, cfg, trace=False):
     opt = ort.SessionOptions()
     opt.inter_op_num_threads = 1
@@ -37,10 +58,12 @@ def session(kind, cfg, trace=False):
         opt.enable_profiling = True
         opt.profile_file_prefix = str(WORK / "diagnostic")
         opt.add_session_config_entry("session.record_ep_graph_assignment_info", "1")
-    sess = ort.InferenceSession(str(model_path(kind, cfg["variant"])), opt, providers=[CPU])
+    requested = endpoints(cfg)
+    sess = ort.InferenceSession(str(model_path(kind, cfg["variant"])), opt, providers=requested)
     sess.disable_fallback()
-    if sess.get_providers() != [CPU]:
-        raise RuntimeError("requested CPU provider missing")
+    names = [p if isinstance(p, str) else p[0] for p in requested]
+    if sess.get_providers() != names:
+        raise RuntimeError("requested providers do not match active session")
     return sess
 
 
