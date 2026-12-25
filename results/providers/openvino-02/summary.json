@@ -1,0 +1,399 @@
+{
+  "environment": {
+    "revision": "7dfd53746eb22981245210ddef054984b1fe1f1a",
+    "run": "51739809830",
+    "arch": "x86_64",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "affinity": 4,
+    "python": "3.11.18",
+    "packages": {
+      "numpy": "1.26.4",
+      "onnx": "1.20.1",
+      "olive-ai": "0.13.0",
+      "torch": "2.8.0+cpu",
+      "pyarrow": "22.0.0",
+      "tokenizers": "0.22.2",
+      "transformers": "4.57.6",
+      "opentelemetry-sdk": "1.39.1",
+      "onnxruntime-openvino": "1.24.1"
+    },
+    "device": {
+      "type": "CPU",
+      "name": "INTEL(R) XEON(R) PLATINUM 8573C"
+    },
+    "providers": [
+      "CPUExecutionProvider",
+      "OpenVINOExecutionProvider"
+    ],
+    "batch": 1,
+    "concurrency": 1
+  },
+  "record_sha256": "7e25a7691505b3e24f984d72bf54c468e861b2d29ba1d581d764164da0826d30",
+  "tasks": {
+    "image": {
+      "winner": "fp32-t1-g99",
+      "frozen": "fp32-t1-g99",
+      "paired": [
+        {
+          "name": "rewrite-t1-g99",
+          "n": 200,
+          "decision": "insufficient",
+          "reason": "percentile-conflict",
+          "baseline_ms": [
+            0.0499963,
+            0.0489267,
+            0.0474938
+          ],
+          "candidate_ms": [
+            0.047402150000000004,
+            0.045688849999999996,
+            0.04494235
+          ],
+          "gains_pct": [
+            5.188683962613236,
+            6.6177567667551935,
+            5.372174894407265
+          ],
+          "median_pct": 5.372174894407265
+        },
+        {
+          "name": "rewrite-t1-g99",
+          "n": 400,
+          "decision": "insufficient",
+          "reason": "order-reversal",
+          "baseline_ms": [
+            0.0490496,
+            0.04817575,
+            0.049368300000000004
+          ],
+          "candidate_ms": [
+            0.04371125,
+            0.04474865,
+            0.045387050000000005
+          ],
+          "gains_pct": [
+            10.883574993475989,
+            7.1137449858072035,
+            8.064385445721216
+          ],
+          "median_pct": 8.064385445721216
+        },
+        {
+          "name": "alt-fp32-t1-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            0.05000475,
+            0.051213699999999994,
+            0.0602154
+          ],
+          "candidate_ms": [
+            0.0533809,
+            0.059579,
+            0.05382325
+          ],
+          "gains_pct": [
+            -6.7516585924337065,
+            -16.334105913066168,
+            10.615473782454353
+          ],
+          "median_pct": -6.7516585924337065
+        },
+        {
+          "name": "alt-rewrite-t2-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            0.0557292,
+            0.05417285,
+            0.05667095
+          ],
+          "candidate_ms": [
+            0.059361,
+            0.059274,
+            0.0638083
+          ],
+          "gains_pct": [
+            -6.516870868413665,
+            -9.416432770289799,
+            -12.594371543092187
+          ],
+          "median_pct": -9.416432770289799
+        },
+        {
+          "name": "alt-rewrite-t1-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            0.052976199999999994,
+            0.04903405,
+            0.05252155
+          ],
+          "candidate_ms": [
+            0.0512796,
+            0.0530725,
+            0.05226505
+          ],
+          "gains_pct": [
+            3.2025702107738794,
+            -8.23601150629003,
+            0.4883709639186478
+          ],
+          "median_pct": 0.4883709639186478
+        },
+        {
+          "name": "rewrite-t2-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            0.05040595,
+            0.0497239,
+            0.055977900000000004
+          ],
+          "candidate_ms": [
+            0.06847165,
+            0.06599039999999999,
+            0.0651148
+          ],
+          "gains_pct": [
+            -35.840411697428664,
+            -32.71364474628909,
+            -16.32233434980594
+          ],
+          "median_pct": -32.71364474628909
+        },
+        {
+          "name": "fp32-t2-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            0.05270275,
+            0.0505998,
+            0.0657552
+          ],
+          "candidate_ms": [
+            0.06360444999999999,
+            0.06477785,
+            0.0783306
+          ],
+          "gains_pct": [
+            -20.68525835938341,
+            -28.019972410958182,
+            -19.124571136579306
+          ],
+          "median_pct": -20.68525835938341
+        }
+      ],
+      "checked": {
+        "fp32-t1-g99": {
+          "n": 5001,
+          "correct": 4953,
+          "max_abs": 0.0,
+          "tolerance_ratio": 0.0,
+          "quality": "pass"
+        },
+        "rewrite-t1-g99": {
+          "n": 5001,
+          "correct": 4953,
+          "max_abs": 0.0,
+          "tolerance_ratio": 0.0,
+          "quality": "pass"
+        },
+        "int8-t1-g99": {
+          "n": 5001,
+          "correct": 4954,
+          "max_abs": 6.767246246337891,
+          "tolerance_ratio": null,
+          "quality": "pass"
+        },
+        "alt-fp32-t1-g99": {
+          "n": 5001,
+          "correct": 4953,
+          "max_abs": 1.1444091796875e-05,
+          "tolerance_ratio": 0.4090078397982611,
+          "quality": "pass"
+        }
+      }
+    },
+    "text": {
+      "winner": "int8-t2-g99",
+      "frozen": "int8-t2-g99",
+      "paired": [
+        {
+          "name": "int8-t2-g99",
+          "n": 200,
+          "decision": "recommend",
+          "reason": "stable-p95",
+          "baseline_ms": [
+            48.1057557,
+            48.12750115,
+            48.1406337
+          ],
+          "candidate_ms": [
+            13.019685800000001,
+            12.5787025,
+            12.373834050000001
+          ],
+          "gains_pct": [
+            72.93528474805774,
+            73.86379471313981,
+            74.29648698205649
+          ],
+          "median_pct": 73.86379471313981
+        },
+        {
+          "name": "int8-t1-g99",
+          "n": 200,
+          "decision": "recommend",
+          "reason": "stable-p95",
+          "baseline_ms": [
+            48.200363200000005,
+            48.4262657,
+            48.460037899999996
+          ],
+          "candidate_ms": [
+            18.7415397,
+            18.70078475,
+            18.83464595
+          ],
+          "gains_pct": [
+            61.11743054251508,
+            61.38297165870463,
+            61.133654107191695
+          ],
+          "median_pct": 61.133654107191695
+        },
+        {
+          "name": "alt-fp32-t2-g99",
+          "n": 200,
+          "decision": "recommend",
+          "reason": "stable-p95",
+          "baseline_ms": [
+            48.531778700000004,
+            48.42155085,
+            48.4991651
+          ],
+          "candidate_ms": [
+            25.02170805,
+            24.7434796,
+            24.821958300000002
+          ],
+          "gains_pct": [
+            48.44263136393144,
+            48.89986139301857,
+            48.81982349836368
+          ],
+          "median_pct": 48.81982349836368
+        },
+        {
+          "name": "alt-rewrite-t2-g99",
+          "n": 200,
+          "decision": "recommend",
+          "reason": "stable-p95",
+          "baseline_ms": [
+            48.678418549999996,
+            48.3889767,
+            48.35951455
+          ],
+          "candidate_ms": [
+            25.105496199999997,
+            24.937775,
+            24.650465
+          ],
+          "gains_pct": [
+            48.4258179541866,
+            48.46393393559819,
+            49.026649193276484
+          ],
+          "median_pct": 48.46393393559819
+        },
+        {
+          "name": "rewrite-t2-g99",
+          "n": 200,
+          "decision": "recommend",
+          "reason": "stable-p95",
+          "baseline_ms": [
+            48.090394,
+            47.9940716,
+            48.21829425
+          ],
+          "candidate_ms": [
+            26.960566699999998,
+            26.7820167,
+            26.7503519
+          ],
+          "gains_pct": [
+            43.93772964305512,
+            44.19723976908848,
+            44.52240105942777
+          ],
+          "median_pct": 44.19723976908848
+        },
+        {
+          "name": "alt-int8-t2-g99",
+          "n": 200,
+          "decision": "recommend",
+          "reason": "stable-p95",
+          "baseline_ms": [
+            48.40883075,
+            48.40080145,
+            48.8151506
+          ],
+          "candidate_ms": [
+            33.2498717,
+            33.57275705,
+            33.4046036
+          ],
+          "gains_pct": [
+            31.314449895074155,
+            30.63594807478132,
+            31.56918868544882
+          ],
+          "median_pct": 31.314449895074155
+        }
+      ],
+      "checked": {
+        "fp32-t1-g99": {
+          "n": 437,
+          "correct": 397,
+          "max_abs": 0.0,
+          "tolerance_ratio": 0.0,
+          "quality": "pass"
+        },
+        "rewrite-t1-g99": {
+          "n": 437,
+          "correct": 397,
+          "max_abs": 0.0,
+          "tolerance_ratio": 0.0,
+          "quality": "pass"
+        },
+        "int8-t1-g99": {
+          "n": 437,
+          "correct": 395,
+          "max_abs": 2.2412427067756653,
+          "tolerance_ratio": null,
+          "quality": "pass"
+        },
+        "int8-t2-g99": {
+          "n": 437,
+          "correct": 395,
+          "max_abs": 2.2412427067756653,
+          "tolerance_ratio": null,
+          "quality": "pass"
+        },
+        "alt-fp32-t2-g99": {
+          "n": 437,
+          "correct": 397,
+          "max_abs": 2.6226043701171875e-05,
+          "tolerance_ratio": 0.17298557703130682,
+          "quality": "pass"
+        }
+      }
+    }
+  }
+}

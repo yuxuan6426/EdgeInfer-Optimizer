@@ -17,7 +17,7 @@ from review import verify
 
 CPU_RUNS = {"51718178283", "51719683471", "51727569530", "51727569593",
             "51729482978", "51729483022"}
-PROVIDERS = {"openvino-01", "t4-01", "t4-02"}
+PROVIDERS = {"openvino-01", "openvino-02", "t4-01", "t4-02"}
 REPORT = {"summary.json", "report.html", "decisions.csv"}
 
 

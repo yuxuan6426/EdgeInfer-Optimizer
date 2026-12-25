@@ -63,6 +63,21 @@ The worker reported AMD EPYC 9V45 and four available logical CPUs. Both provider
 
 The one-thread sentiment reference got 397 correct. Its P95 for the INT8 comparison was 29.948 / 29.091 / 29.321 ms. The observed gain from changing the host thread count alone is material. The OpenVINO comparison retained two more correct labels than the fastest candidate. A deployment requiring a smaller accuracy loss should choose its threshold **before** searching on a fresh evaluation set.
 
+## How an apparent gain failed confirmation on a second CPU
+
+[Run 51739809830](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51739809830) · [Raw record](../evidence/providers/openvino-02.json) · [SHA-256](../evidence/providers/openvino-02.sha256) · [HTML](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/main/results/providers/openvino-02/report.html?raw=1) · [CSV](../results/providers/openvino-02/decisions.csv) · [Summary](../results/providers/openvino-02/summary.json) · [Independent verification](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51741483966)
+
+A new worker reported Intel Xeon Platinum 8573C, four logical CPUs. It used the same ORT OpenVINO 1.24.1 distribution for both CPU providers. For sentiment the ORT two-thread INT8 choice reduced P95 by 73.86% (395/437). The diagnostic OpenVINO CPU choice used two threads and the original FP32 graph. It reduced P95 by 48.82% (397/437). Both reductions use their own paired single-thread ORT reference.
+
+The single-thread digit rewrite ran on the default ORT CPU provider. Its apparent gains in the pooled traces exceeded the 5% rule in **both** attempts.
+
+| Requests per side per round | P95 reductions by round | Median | Why the test abstained |
+| ---: | --- | ---: | --- |
+| 200 | 5.19%, 6.62%, 5.37% | 5.37% | The alternative rank percentile changed the pass decision. |
+| 400 | 10.88%, 7.11%, 8.06% | 8.06% | Splitting pairs by which session ran first produced a nonpositive median for one order. |
+
+The second attempt reached the preregistered limit. Both models got 4,953/5,001 digits correct. The decision was to keep the original. See the raw `tasks.image.selection.tested["rewrite-t1-g99"]` entries for the two sets of timings. Dropping the first attempt or reporting only the larger median would conceal the reason for this decision.
+
 ## What counts as a comparison
 
 1. Start with the [six pinned inputs](../sources.py) and require the exact preview split hashes. Build a portable rewrite plus static QDQ for images and dynamic INT8 for text. [Olive's sampler](../search.py) enumerates original, rewritten and quantized variants with one or two host threads, all with ORT optimization level 99. Each provider gets six entries per task. GPU kernel thread counts are managed by the runtime.
@@ -88,6 +103,19 @@ python tools/report-providers out/providers.json out/portable
 ```
 
 For an existing approved single NVIDIA worker, replace both provider arguments by `CUDAExecutionProvider` and add `--require-gpu` to the reviewer. The [T4 notebook](../examples/colab-t4.ipynb) is a bounded example that runs from a pinned public commit, requests release on exit, and needs no Drive mount. Check the runtime budget first. An environment preflight or notebook is insufficient evidence of execution.
+
+## Extract a verified choice
+
+Use a trusted checkout on a remote worker. [The example](../examples/show-choice) replays the underlying record before writing one JSON document to standard output. Review messages go to standard error. For a new run pass the expected SHA-256 from the original job with `--sha256`. The example automatically checks a sibling checksum file when present. An untrusted file and a checksum from the same source cannot establish provenance.
+
+```bash
+python examples/show-choice --require-gpu evidence/providers/t4-02.json
+python examples/show-choice evidence/providers/openvino-02.json
+```
+
+`--require-gpu` requires a CPU and CUDA comparison. A task can still select CPU. For a baseline choice, `paired` is null because there is no speedup relative to itself. The object under `screening` contains the short-test throughput, process memory and optional whole-device memory observation. The paired P95 series come from fresh sessions.
+
+Reuse the returned `config` with [worker.session](../worker.py) only after preparing the graph in the matching runtime. The original lives at `work/<task>.onnx` and the derived graphs at `work/<task>-<variant>.onnx`. Verify `graph_sha256` and test placement and labels again on the target machine. [The shared-reference test](shared.md) illustrates why small differences within one backend need a separate comparison.
 
 ## Independent reconstruction
 
