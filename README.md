@@ -23,6 +23,7 @@ The median text reductions were **94.34% and 94.98%**. FP32 on CPU also got 397/
 | What you need | Where to start |
 | --- | --- |
 | Inspect an actual decision | [T4 B offline HTML](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/main/results/providers/t4-02/report.html?raw=1) · [24 candidates in CSV](results/providers/t4-02/decisions.csv) · [JSON](results/providers/t4-02/summary.json) · [Per-request timings](evidence/providers/t4-02.json) |
+| Test a target CPU before downloading weights | [Run three MatMulInteger checks](docs/int8-probe.md) with `python int8_probe.py` |
 | Understand a rejection | [8.06% apparent gain with order sensitivity](docs/providers.md#how-an-apparent-gain-failed-confirmation-on-a-second-cpu) · [INT8 dense operations running on CPU](docs/quantization-range.md) · [Architecture-dependent accuracy](docs/portability.md) |
 | Repeat a measurement | [T4 notebooks and output recovery](docs/colab.md) · [ORT and OpenVINO on CPU](docs/providers.md) · [CPU workflow](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/workflows/cpu.yml) |
 | Verify results without weights | [Run the checks](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/workflows/provider-replay.yml) · [Inspect the recovery test](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51742243118) · [Public-record example](examples/replay.json) |
@@ -124,3 +125,5 @@ Recheck saved measurements on a remote runner with `python review.py out`. This 
 These measurements apply to the sampled hosts and models. CUDA evidence covers Tesla T4. [SCNet BW](docs/hip.md) covers nine synthetic matrix shapes only. AMD GPUs, MetaX, Ascend and mobile devices still require separate model-level measurements. The [InkStone result](evidence/cpu/inkstone-fp32.json) covers offline FP32 accuracy on Arm. Compare identical thread counts when attributing a change to INT8. End-to-end server queues, decoding and tokenization are outside the timed region. Peak resident memory includes the worker process, libraries and prepared data. MLPerf results are outside the scope of this experiment.
 
 [Apache-2.0](LICENSE) covers original code. Upstream inputs retain their own terms.
+
+[Four CPU targets and two release reruns](docs/frozen-cpu.md)

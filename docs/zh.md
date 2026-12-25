@@ -110,3 +110,11 @@ HTML 可单独保存后离线阅读。CSV 给出每次验收的 24 个候选，J
 在远端对已保存的结果目录执行 `python review.py out`，仅靠 Python 标准库从逐次记录重算分位数、控制组波动、准入条件和最终选择。每条记录都能追溯到源代码、模型版本、数据划分和 CPU。第三方样例只检查复算流程。48 个样例用构造数据检验判断规则，其中模拟的设备回退不代表真实 GPU 测试。
 
 工作流通过代表测试已按约定完成。保留 FP32 是有效结果。[书生·端砚 ARM64 离线复跑](../evidence/cpu/inkstone-fp32.json)验证了两个原始 FP32 模型的正确数。[超算 BW](hip.md)验证了九组矩阵运算。CUDA 证据限于 T4。AMD GPU、沐曦、昇腾及实际移动设备仍需分别运行完整模型。
+
+## 在新 CPU 上预检 INT8 算术
+
+在目标机器的推理环境运行 `python int8_probe.py`。它沿用仓库的三个 MatMulInteger 对照，只需 NumPy、ONNX 和 ONNX Runtime，不下载模型和数据。退出码 0 表示三组算术结果均准确，1 表示仅有符号大权重出现偏差，2 表示对照异常、记录无效或依赖缺失。后两种情况先保留 FP32。
+
+预检通过后仍须在目标机复核真实模型精度、延迟和执行位置。可用 `python int8_probe.py --record evidence/providers/t4-02.json` 读取已有的主机 CPU 结果，本例预期退出码为 1。[参数和判定说明](int8-probe.md)
+
+[正式版复跑与四种 CPU 的精度对照](frozen-cpu.md)

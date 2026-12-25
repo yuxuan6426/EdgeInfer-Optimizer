@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Recover correctness vectors from the preview baseline and fixed-target deltas."""
+from hashlib import sha256
+import json
+from pathlib import Path
+
+if not __debug__:
+    raise SystemExit("Enable assertions for evidence replay.")
+root = Path(__file__).resolve().parents[1]
+records = json.loads((root / "evidence/cpu/frozen-deltas.json").read_text())
+assert set(records) == {"arm", "hygon"}
+for i, (task, size) in enumerate((("image", 5001), ("text", 437))):
+    path = root / "results/cpu-51718178283" / (task + "-holdout.json")
+    base = json.loads(path.read_text())["checked"]["fp32-t1-g99"]["hits"]
+    assert len(base) == size and set(base) == {"0", "1"}
+    for cpu, data in records.items():
+        if task == "image":
+            indices = data[task]
+            assert sorted(set(indices)) == indices and all(0 <= j < size for j in indices)
+            mask = [int(j in indices) for j in range(size)]
+        else:
+            mask = [int(x) for x in format(int(data[task], 16), "0437b")]
+        hits = "".join(str(int(x) ^ y) for x, y in zip(base, mask, strict=True))
+        assert sha256(hits.encode()).hexdigest() == data["sha256"][i]
+        passed = (base.count("1") - hits.count("1")) * 100 <= size
+        print(cpu, task, base.count("1"), hits.count("1"), size, "accuracy_pass", passed)

@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Exercise recorded cases, control failures and missing dependencies offline."""
+from copy import deepcopy
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from int8_probe import classify
+
+if not __debug__:
+    raise SystemExit("Enable assertions for tests.")
+
+
+def invoke(args, status, code, source="record"):
+    run = subprocess.run([sys.executable, "-I", "-S", str(ROOT / "int8_probe.py"), *args],
+                         capture_output=True, timeout=15)
+    data = json.loads(run.stdout)
+    assert (run.returncode, data["status"]) == (code, status), (run, data)
+    assert data["source"] == source and data["model_validated"] is False
+    return data
+
+
+exact = ROOT / "evidence/range/x86-02.json"
+mixed = ROOT / "evidence/providers/t4-02.json"
+rows = invoke(["--record", str(exact)], "exact", 0)["synthetic"]
+mismatch = invoke(["--record", str(mixed)], "signed_range_mismatch", 1)["synthetic"]
+assert [r["different"] for r in mismatch] == [64, 0, 0]
+assert "error" in invoke([], "inconclusive", 2, "live")
+control = deepcopy(rows)
+control[1].update(observed_min=0, different=1)
+assert classify(control) == "inconclusive"
+one = deepcopy(rows)
+one[0].update(observed_min=0, different=1)
+assert classify(one) == "signed_range_mismatch"
+broken = [rows[:-1], rows[::-1], None, []]
+for change in (dict(expected=0), dict(observed_min=0), dict(different=-1),
+               dict(different=False), dict(count=63), dict(weight=126), dict(extra="ignore"),
+               dict(observed_min=0, observed_max=1, different=63),
+               dict(observed_min=0, different=64), dict(observed_max=2**31),
+               dict(observed_min=0, observed_max=30000000, different=1)):
+    case = deepcopy(rows)
+    case[0].update(change)
+    broken.append(case)
+with TemporaryDirectory() as tmp:
+    record = Path(tmp) / "case.json"
+    for case in broken:
+        record.write_text(json.dumps({"synthetic": case}), encoding="utf-8")
+        response = invoke(["--record", str(record)], "inconclusive", 2)
+        assert "synthetic" not in response and "error" in response
+    record.write_text("{", encoding="utf-8")
+    invoke(["--record", str(record)], "inconclusive", 2)
+    invoke(["--record", str(record.with_name("missing"))], "inconclusive", 2)
+print("INT8_PROBE_TESTS", len(broken) + 2, "invalid records rejected, both live absence and control mismatch handled")

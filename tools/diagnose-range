@@ -11,7 +11,7 @@ import sys
 
 import numpy as np
 import onnx
-from onnx import TensorProto as T, helper, numpy_helper
+from onnx import numpy_helper
 import onnxruntime as ort
 from olive.model import ONNXModelHandler
 from olive.passes.olive_pass import create_pass_from_dict
@@ -19,10 +19,11 @@ from olive.passes.onnx.quantization import OnnxDynamicQuantization
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from evidence import processor_name
+from int8_probe import probe
 from models import inspect_graph, quantize_text
 from policy import quality
 from screen import predict
-from sources import CPU, OUT, WORK, fetch, fingerprint, rows
+from sources import OUT, WORK, fetch, fingerprint, rows
 from worker import BASE, model_path
 
 
@@ -38,35 +39,6 @@ def host():
              "amx_int8", "asimddp", "i8mm", "svei8mm"}
     return dict(cpu=processor_name(), arch=platform.machine(), flags=sorted(available & names),
                 python=platform.python_version(), ort=ort.__version__, numpy=np.__version__)
-
-
-def stress(dtype, weight):
-    # A single exact integer product. Large adjacent products can exceed int16
-    # even though the final dot product is well within int32.
-    k, columns = 768, 64
-    x = np.full((1, k), 255, dtype=np.uint8)
-    w = np.full((k, columns), weight, dtype=dtype)
-    node = helper.make_node("MatMulInteger", ["x", "w", "z_a", "z_b"], ["y"])
-    graph = helper.make_graph(
-        [node], "range-check",
-        [helper.make_tensor_value_info("x", T.UINT8, [1, k])],
-        [helper.make_tensor_value_info("y", T.INT32, [1, columns])],
-        initializer=[numpy_helper.from_array(w, "w"),
-                     numpy_helper.from_array(np.array(0, dtype=np.uint8), "z_a"),
-                     numpy_helper.from_array(np.array(0, dtype=dtype), "z_b")])
-    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)], ir_version=9)
-    onnx.checker.check_model(model)
-    opts = ort.SessionOptions()
-    opts.intra_op_num_threads = opts.inter_op_num_threads = 1
-    sess = ort.InferenceSession(model.SerializeToString(), opts, providers=[CPU])
-    assert sess.get_providers() == [CPU]
-    y, = sess.run(None, {"x": x})
-    truth = x.astype(np.int32) @ w.astype(np.int32)
-    expected = int(k * 255 * weight)
-    assert (truth == expected).all() and y.shape == truth.shape and y.dtype == np.int32
-    return dict(dtype=w.dtype.name, weight=weight, expected=expected,
-                observed_min=int(y.min()), observed_max=int(y.max()),
-                count=y.size, different=int((y != truth).sum()))
 
 
 def exclusions(path, variant):
@@ -129,7 +101,7 @@ def main():
     assert fingerprint(search) == expected["sha256"] and len(search) == expected["count"]
     rev = os.getenv("EDGEINFER_REVISION") or os.getenv("GITHUB_SHA", "")
     assert re.fullmatch(r"[a-f0-9]{40}", rev)
-    tests = [stress(np.int8, 127), stress(np.int8, 63), stress(np.uint8, 127)]
+    tests = probe()
     result = dict(revision=rev, host=host(), split=expected, synthetic=tests, graphs={}, search={})
     print("RANGE_HOST", result["host"], flush=True)
     for item in tests:

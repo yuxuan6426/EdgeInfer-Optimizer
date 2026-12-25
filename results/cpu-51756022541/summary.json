@@ -1,0 +1,202 @@
+{
+  "environment": {
+    "schema": 1,
+    "arch": "aarch64",
+    "cpu": "Neoverse-V3",
+    "logical": 4,
+    "affinity_count": 4,
+    "kernel": "7.0.0-1020-azure",
+    "python": "3.11.18",
+    "dependencies": {
+      "numpy": "1.26.4",
+      "onnx": "1.20.1",
+      "onnxruntime": "1.24.4",
+      "olive-ai": "0.13.0",
+      "opentelemetry-sdk": "1.39.1",
+      "torch": "2.8.0+cpu",
+      "tokenizers": "0.22.2",
+      "transformers": "4.57.6",
+      "pyarrow": "22.0.0"
+    },
+    "revision": "6513803fd654fa3596a63e1cad76c405855315df",
+    "run": "51756022541",
+    "attempt": "1",
+    "lock_sha256": "9d6658fc5fb491b9f10fd49ec3b930f5b9f00951a3afb70d4b3544a01271286e"
+  },
+  "tasks": {
+    "image": {
+      "winner": "fp32-t2-g99",
+      "frozen": "fp32-t2-g99",
+      "baseline": "fp32-t1-g99",
+      "search_top": [
+        "rewrite-t2-g99",
+        "rewrite-t2-g99",
+        "rewrite-t2-g99"
+      ],
+      "holdout_count": 5001,
+      "accuracy_pct": {
+        "fp32-t1-g99": 99.04019196160768,
+        "rewrite-t1-g99": 99.04019196160768,
+        "int8-t1-g99": 99.06018796240753,
+        "fp32-t2-g99": 99.04019196160768
+      },
+      "models": {
+        "fp32": 26143,
+        "int8": 19931,
+        "rewrite": 26202
+      },
+      "confirmations": {
+        "rewrite-t2-g99": {
+          "gain_pct": [
+            17.637266050230963,
+            17.545121263395373,
+            16.92869696491741
+          ],
+          "median_pct": 17.545121263395373,
+          "n": 200,
+          "baseline_p95_ms": [
+            0.0708806,
+            0.07092,
+            0.0710096
+          ],
+          "candidate_p95_ms": [
+            0.0583792,
+            0.058477,
+            0.058988599999999995
+          ],
+          "decision": "recommend",
+          "reason": "stable-p95"
+        },
+        "fp32-t2-g99": {
+          "gain_pct": [
+            19.460458467920912,
+            18.480071227351758,
+            17.19054513057521
+          ],
+          "median_pct": 18.480071227351758,
+          "n": 200,
+          "baseline_p95_ms": [
+            0.07163860000000001,
+            0.07120860000000001,
+            0.071836
+          ],
+          "candidate_p95_ms": [
+            0.0576974,
+            0.058049199999999995,
+            0.059487
+          ],
+          "decision": "recommend",
+          "reason": "stable-p95"
+        },
+        "rewrite-t2-g1": {
+          "gain_pct": [
+            15.277143576190522,
+            14.002805801841825,
+            14.35213395371823
+          ],
+          "median_pct": 14.35213395371823,
+          "n": 200,
+          "baseline_p95_ms": [
+            0.07172185,
+            0.07117395,
+            0.0712246
+          ],
+          "candidate_p95_ms": [
+            0.0607648,
+            0.0612076,
+            0.06100235
+          ],
+          "decision": "recommend",
+          "reason": "stable-p95"
+        }
+      }
+    },
+    "text": {
+      "winner": "fp32-t1-g99",
+      "frozen": "int8-t2-g99",
+      "baseline": "fp32-t1-g99",
+      "search_top": [
+        "int8-t2-g99",
+        "int8-t2-g99",
+        "int8-t2-g99"
+      ],
+      "holdout_count": 437,
+      "accuracy_pct": {
+        "fp32-t1-g99": 90.8466819221968,
+        "rewrite-t1-g99": 90.8466819221968,
+        "int8-t1-g99": 89.7025171624714,
+        "int8-t2-g99": 89.7025171624714
+      },
+      "models": {
+        "fp32": 267955711,
+        "int8": 139083311,
+        "rewrite": 267921929
+      },
+      "confirmations": {
+        "int8-t2-g99": {
+          "gain_pct": [
+            87.0333912112667,
+            87.06195759616571,
+            87.0422965707711
+          ],
+          "median_pct": 87.0422965707711,
+          "n": 200,
+          "baseline_p95_ms": [
+            125.69623535,
+            125.97599459999999,
+            126.46912155
+          ],
+          "candidate_p95_ms": [
+            16.2985391,
+            16.2988276,
+            16.3874937
+          ],
+          "decision": "recommend",
+          "reason": "stable-p95"
+        },
+        "int8-t2-g1": {
+          "gain_pct": [
+            85.85666114352655,
+            85.873348597232,
+            85.92450593969181
+          ],
+          "median_pct": 85.873348597232,
+          "n": 200,
+          "baseline_p95_ms": [
+            126.361089,
+            126.11786645000001,
+            125.9870586
+          ],
+          "candidate_p95_ms": [
+            17.871677,
+            17.816231350000002,
+            17.73330095
+          ],
+          "decision": "recommend",
+          "reason": "stable-p95"
+        },
+        "int8-t1-g99": {
+          "gain_pct": [
+            76.7838253477434,
+            77.04322775342001,
+            76.88072892550821
+          ],
+          "median_pct": 76.88072892550821,
+          "n": 200,
+          "baseline_p95_ms": [
+            125.90601935,
+            126.97152559999999,
+            125.8737566
+          ],
+          "candidate_p95_ms": [
+            29.230561350000002,
+            29.14856395,
+            29.101095
+          ],
+          "decision": "recommend",
+          "reason": "stable-p95"
+        }
+      }
+    }
+  }
+}
