@@ -1,0 +1,54 @@
+name: Dynamic quantization range diagnostic
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/diagnose-range'
+      - '.github/workflows/range.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ubuntu-24.04, ubuntu-24.04-arm]
+    env:
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_WAIT_POLICY: PASSIVE
+      TOKENIZERS_PARALLELISM: 'false'
+      PYTHONUNBUFFERED: '1'
+      PYTHONHASHSEED: '6426'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      OLIVE_DISABLE_TELEMETRY: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      PIP_NO_CACHE_DIR: '1'
+    if: github.event.repository.private == false
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11.18'
+      - name: Record the worker class without account or host identifiers
+        shell: bash
+        run: |
+          set -eu
+          python -c 'import os, platform; print("MACHINE", platform.machine(), "affinity", len(os.sched_getaffinity(0)))'
+          LC_ALL=C lscpu | grep -E '^(Architecture:|Model name:|Vendor ID:)' || true
+      - name: Install CPU-only dependencies and validate their versions
+        run: |
+          timeout 180s python -m pip install --no-deps --only-binary=:all: --index-url https://download.pytorch.org/whl/cpu torch==2.8.0+cpu
+          timeout 300s python -m pip install --only-binary=:all: -r requirements.txt -c requirements-cpu.lock
+          python -m pip check
+      - name: Check integer products and search labels without opening holdout outcomes
+        shell: bash
+        run: |
+          set -eu
+          timeout -k 5s 760s python tools/diagnose-range

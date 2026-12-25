@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Search-only diagnostic for a cross-machine dynamic INT8 failure."""
+import gc
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import sys
+
+import numpy as np
+import onnx
+from onnx import TensorProto as T, helper, numpy_helper
+import onnxruntime as ort
+from olive.model import ONNXModelHandler
+from olive.passes.olive_pass import create_pass_from_dict
+from olive.passes.onnx.quantization import OnnxDynamicQuantization
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from evidence import processor_name
+from models import inspect_graph, quantize_text
+from policy import quality
+from screen import predict
+from sources import CPU, OUT, WORK, fetch, fingerprint, rows
+from worker import BASE, model_path
+
+
+def host():
+    # Features visible in the container, not a claim about kernel dispatch.
+    fields = {}
+    for line in Path("/proc/cpuinfo").read_text().splitlines():
+        k, sep, value = line.partition(":")
+        if sep and k.strip() in ("flags", "Features"):
+            fields.setdefault(k.strip(), set(value.split()))
+    available = set().union(*fields.values())
+    names = {"avx2", "avx512f", "avx512bw", "avx512_vnni", "avx_vnni",
+             "amx_int8", "asimddp", "i8mm", "svei8mm"}
+    return dict(cpu=processor_name(), arch=platform.machine(), flags=sorted(available & names),
+                python=platform.python_version(), ort=ort.__version__, numpy=np.__version__)
+
+
+def stress(dtype, weight):
+    # A single exact integer product. Large adjacent products can exceed int16
+    # even though the final dot product is well within int32.
+    k, columns = 768, 64
+    x = np.full((1, k), 255, dtype=np.uint8)
+    w = np.full((k, columns), weight, dtype=dtype)
+    node = helper.make_node("MatMulInteger", ["x", "w", "z_a", "z_b"], ["y"])
+    graph = helper.make_graph(
+        [node], "range-check",
+        [helper.make_tensor_value_info("x", T.UINT8, [1, k])],
+        [helper.make_tensor_value_info("y", T.INT32, [1, columns])],
+        initializer=[numpy_helper.from_array(w, "w"),
+                     numpy_helper.from_array(np.array(0, dtype=np.uint8), "z_a"),
+                     numpy_helper.from_array(np.array(0, dtype=dtype), "z_b")])
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)], ir_version=9)
+    onnx.checker.check_model(model)
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = opts.inter_op_num_threads = 1
+    sess = ort.InferenceSession(model.SerializeToString(), opts, providers=[CPU])
+    assert sess.get_providers() == [CPU]
+    y, = sess.run(None, {"x": x})
+    truth = x.astype(np.int32) @ w.astype(np.int32)
+    expected = int(k * 255 * weight)
+    assert (truth == expected).all() and y.shape == truth.shape and y.dtype == np.int32
+    return dict(dtype=w.dtype.name, weight=weight, expected=expected,
+                observed_min=int(y.min()), observed_max=int(y.max()),
+                count=y.size, different=int((y != truth).sum()))
+
+
+def transform(variant):
+    fp32, target = [model_path("text", v) for v in ("fp32", variant)]
+    if variant == "int8":
+        if not target.exists():
+            quantize_text(fp32, target)
+    else:
+        recipe = create_pass_from_dict(OnnxDynamicQuantization, {
+            "op_types_to_quantize": ["MatMul"], "per_channel": True, "quant_preprocess": False,
+            "nodes_to_exclude": [], "precision": "uint8" if variant == "uint8" else "int8",
+            "reduce_range": variant == "reduced",
+        }, disable_search=True)
+        result = recipe.run(ONNXModelHandler(model_path=str(fp32)), str(target))
+        assert Path(result.model_path).resolve() == target.resolve()
+    identity = inspect_graph(target)
+    graph = onnx.load(target, load_external_data=False).graph
+    weights = {node.input[1] for node in graph.node if node.op_type == "MatMulInteger"}
+    tensors = [numpy_helper.to_array(t) for t in graph.initializer if t.name in weights]
+    assert identity["ops"]["MatMulInteger"] == len(tensors) == 38
+    assert {t.dtype.name for t in tensors} == {"uint8" if variant == "uint8" else "int8"}
+    low, high = min(int(t.min()) for t in tensors), max(int(t.max()) for t in tensors)
+    if variant == "reduced":
+        assert -64 <= low < 0 < high <= 64
+    if variant == "int8":
+        original = json.loads(Path("results/cpu-51718178283/text-graphs.json").read_text())
+        assert identity["sha256"] == original["int8"]["sha256"]
+    return dict(sha256=identity["sha256"], bytes=identity["bytes"], weight_low=low,
+                weight_high=high, weight_type=tensors[0].dtype.name, matmuls=len(tensors))
+
+
+def main():
+    WORK.mkdir(exist_ok=True)
+    OUT.mkdir(exist_ok=True)
+    for name in ("text.onnx", "vocab.txt", "config.json", "sst2.parquet"):
+        fetch(name)
+    search = rows("text")["search"]
+    expected = json.loads(Path("results/cpu-51718178283/manifest.json").read_text())["splits"]["text"]["search"]
+    assert fingerprint(search) == expected["sha256"] and len(search) == expected["count"]
+    rev = os.getenv("EDGEINFER_REVISION") or os.getenv("GITHUB_SHA", "")
+    assert re.fullmatch(r"[a-f0-9]{40}", rev)
+    tests = [stress(np.int8, 127), stress(np.int8, 63), stress(np.uint8, 127)]
+    result = dict(revision=rev, host=host(), split=expected, synthetic=tests, graphs={}, search={})
+    print("RANGE_HOST", result["host"], flush=True)
+    for item in tests:
+        print("RANGE_PRODUCT", item, flush=True)
+    ref, hits, _ = predict("text", BASE, search)
+    result["reference"] = dict(correct=hits.count("1"), hits=hits)
+    print("RANGE_REFERENCE", hits.count("1"), len(search), flush=True)
+    for variant in ("int8", "reduced", "uint8"):
+        result["graphs"][variant] = transform(variant)
+        gc.collect()
+        for level in ((99, 1) if variant == "int8" else (99,)):
+            cfg = dict(BASE, variant=variant, level=level)
+            outputs, bits, _ = predict("text", cfg, search)
+            by_width = {}
+            for width in expected["widths"]:
+                ids = [i for i, (_, x, _) in enumerate(search) if x[0].shape[-1] == width]
+                by_width[str(width)] = dict(n=len(ids), reference=sum(hits[i] == "1" for i in ids),
+                                            candidate=sum(bits[i] == "1" for i in ids))
+            key = f"{variant}-g{level}"
+            row = result["search"][key] = dict(hits=bits, correct=bits.count("1"), quality=quality(hits, bits),
+                  max_abs=float(np.max(np.abs(outputs-ref))), by_width=by_width,
+                  changed=sum(a != b for a, b in zip(hits, bits)))
+            print("RANGE_SCORE", key, row["correct"], len(search), row["quality"], row["changed"], flush=True)
+    raw = json.dumps(result, separators=(",", ":"), allow_nan=False)
+    assert not re.search(r"(?i)secret|bearer |https?:|@|/home/|/data/|/content/|[?]token", raw)
+    (OUT/"range.json").write_text(raw + "\n")
+    for i in range(0, len(raw), 1900):
+        print("RANGE_PART", i, raw[i:i+1900], flush=True)
+    print("RANGE_HASH", len(raw), sha256((raw + "\n").encode()).hexdigest(), flush=True)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("assertions required")
+    main()
