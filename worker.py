@@ -90,13 +90,27 @@ def measure(kind, cfg):
     peak = int(next(line for line in Path("/proc/self/status").read_text().splitlines()
                     if line.startswith("VmHWM:")).split()[1])
     del sess
+    shapes = {}
+    for inp in inputs:
+        tensor = next(iter(inp.values()))
+        shapes.setdefault(str(tensor.shape[-1]), inp)
+    record = dict(create_ns=create, cold_ns=cold, peak_rss_kib=peak, vram_bytes=None,
+                  raw_ns=samples, shapes=len(shapes))
+    if cfg.get("per_shape"):
+        # Fresh profile per bucket. A global event count cannot distinguish a
+        # missing width from two invocations of the same width.
+        record["by_width"] = {w: trace_operations(kind, cfg, [sample])
+                              for w, sample in sorted(shapes.items())}
+    else:
+        record.update(trace_operations(kind, cfg, list(shapes.values())))
+    return record
+
+
+def trace_operations(kind, cfg, batches):
     diag = session(kind, cfg, trace=True)
     assigned = Counter((sub.ep_name, n.op_type)
                        for sub in diag.get_provider_graph_assignment_info() for n in sub.get_nodes())
-    shapes = {}
-    for sample in inputs:
-        shapes.setdefault(tuple(tuple(x.shape) for x in sample.values()), sample)
-    for sample in shapes.values():
+    for sample in batches:
         diag.run(None, sample)
     profile = Path(diag.end_profiling())
     events = json.loads(profile.read_text())
@@ -106,9 +120,8 @@ def measure(kind, cfg):
                        and e.get("name", "").endswith("_kernel_time"))
     def format_ops(ops):
         return {f"{ep}/{op}": count for (ep, op), count in sorted(ops.items())}
-    return dict(create_ns=create, cold_ns=cold, peak_rss_kib=peak, vram_bytes=None,
-                raw_ns=samples, registered=diag.get_providers(), shapes=len(shapes),
-                assigned=format_ops(assigned), executed=format_ops(executed))
+    return dict(registered=diag.get_providers(), assigned=format_ops(assigned),
+                executed=format_ops(executed))
 
 
 def device_status(result, provider=CPU):

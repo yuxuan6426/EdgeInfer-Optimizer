@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/provider-probe.yml'
       - 'tools/provider-probe'
+      - 'tools/test-provider'
+      - 'provider_evidence.py'
       - 'worker.py'
   workflow_dispatch:
 permissions:
@@ -34,6 +36,8 @@ jobs:
           set -eu
           python -c 'import os, platform; print("MACHINE", platform.machine(), "affinity", len(os.sched_getaffinity(0)))'
           LC_ALL=C lscpu | grep -E '^(Architecture:|Model name:|Vendor ID:)' || true
+      - name: Reject incomplete, mixed and misleading provider evidence
+        run: python tools/test-provider
       - name: Use one ONNX Runtime distribution with two CPU providers
         shell: bash
         run: |

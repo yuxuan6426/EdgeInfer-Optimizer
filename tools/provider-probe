@@ -10,11 +10,12 @@ import onnxruntime as ort
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from models import TOLERANCE
 from sources import CPU, feed, prepare, rows
-from worker import BASE, device_status, endpoints, measure, session
+from worker import BASE, endpoints, measure, session
+from provider_evidence import covered
 
 
 def probe(task, provider):
-    cfg = dict(BASE, provider=provider)
+    cfg = dict(BASE, provider=provider, per_shape=True)
     unique = {}
     for _, x, _ in rows(task)["search"]:
         unique.setdefault(x[0].shape[-1], x)
@@ -30,13 +31,11 @@ def probe(task, provider):
         np.testing.assert_allclose(a, b, **TOLERANCE[task])
     del baseline, candidate
     observed = measure(task, cfg)
-    evidence = {k: observed[k] for k in ("registered", "assigned", "executed", "shapes")}
-    print("TRACE", task, json.dumps(evidence, sort_keys=True))
-    print("PROBE", task, provider, "max_abs", discrepancies, "core_status",
-          device_status(observed, provider))
-    assert observed["shapes"] == len(unique)
-    assert all(any(k.startswith(provider + "/") and n > 0 for k, n in observed[f].items())
-               for f in ("assigned", "executed")), "missing provider evidence"
+    status, detail = covered(observed, provider, task, unique)
+    for size, record in observed["by_width"].items():
+        print("TRACE", task, size, json.dumps(record, sort_keys=True))
+    print("PROBE", task, provider, "max_abs", discrepancies, "core_status", status, detail)
+    assert status == "pass", "provider evidence check failed"
 
 
 if __name__ == "__main__":
