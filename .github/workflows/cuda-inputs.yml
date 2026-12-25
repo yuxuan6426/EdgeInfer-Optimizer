@@ -1,0 +1,43 @@
+name: Validate CUDA job inputs without a GPU
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/cloud-l4'
+      - 'environments/cuda12.lock'
+      - '.github/workflows/cuda-inputs.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dependencies:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11.18'
+      - name: Record the worker class without account or host identifiers
+        shell: bash
+        run: |
+          set -eu
+          python -c 'import os, platform; print("MACHINE", platform.machine(), "affinity", len(os.sched_getaffinity(0)))'
+          LC_ALL=C lscpu | grep -E '^(Architecture:|Model name:|Vendor ID:)' || true
+      - name: Validate the entry script, the public source archive and GPU dependency resolution
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n tools/cloud-l4
+          url="https://codeload.github.com/$GITHUB_REPOSITORY/tar.gz/$GITHUB_SHA"
+          curl --proto '=https' -fsS --max-filesize 10000000 --retry 1 --max-time 40 "$url" -o "$RUNNER_TEMP/source.tgz"
+          gzip -dc "$RUNNER_TEMP/source.tgz" > "$RUNNER_TEMP/source.tar"
+          test "$(git get-tar-commit-id < "$RUNNER_TEMP/source.tar")" = "$GITHUB_SHA"
+          echo SOURCE_COMMIT_VERIFIED
+          test "$(git hash-object tools/cloud-l4)" = "$(git rev-parse HEAD:tools/cloud-l4)"
+          timeout 170s python -m pip install --only-binary=:all: --dry-run --no-cache-dir --ignore-installed \
+            --disable-pip-version-check -c requirements-cpu.lock -r environments/cuda12.lock
+          echo CUDA_METADATA_ONLY_PASS

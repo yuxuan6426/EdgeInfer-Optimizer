@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Reference entry for a disposable Linux job with one NVIDIA L4.
+# There is no resource creation here. Set one task, zero retries and a hard
+# platform timeout before launching. Do not use a service or persistent disk.
+set -euo pipefail
+rev="${1:?40-character public commit required}"
+phase="${2:-probe}"
+[[ "$rev" =~ ^[0-9a-f]{40}$ ]] || exit 2
+[[ "$phase" == probe ]] || exit 2
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+export OMP_WAIT_POLICY=PASSIVE TOKENIZERS_PARALLELISM=false PYTHONHASHSEED=6426
+export PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
+export HF_HUB_DISABLE_TELEMETRY=1 OLIVE_DISABLE_TELEMETRY=1
+export EDGEINFER_REVISION="$rev"
+unset PYTHONPATH
+echo "PHASE $phase REVISION $rev"
+python - <<'PY'
+import ctypes as c
+import os, platform
+from pathlib import Path
+
+def require(status):
+    if status != 0:
+        raise RuntimeError("driver status " + str(status))
+
+drv = c.CDLL("libcuda.so.1")
+count, driver, dev = c.c_int(), c.c_int(), c.c_int()
+label, memory = c.create_string_buffer(192), c.c_size_t()
+require(drv.cuInit(0))
+require(drv.cuDeviceGetCount(c.byref(count)))
+if count.value != 1:
+    raise RuntimeError("expected one visible device")
+require(drv.cuDriverGetVersion(c.byref(driver)))
+require(drv.cuDeviceGet(c.byref(dev), 0))
+require(drv.cuDeviceGetName(label, len(label), dev))
+require(drv.cuDeviceTotalMem_v2(c.byref(memory), dev))
+if label.value != b"NVIDIA L4":
+    raise RuntimeError("expected NVIDIA L4")
+print("DEVICE", label.value.decode(), "driver_api", driver.value, "bytes", memory.value)
+cpu = next((s.split(":", 1)[1].strip() for s in Path("/proc/cpuinfo").read_text().splitlines()
+            if s.startswith("model name")), platform.machine())
+print("HOST", cpu, platform.machine(), platform.python_version(), "affinity", len(os.sched_getaffinity(0)))
+PY
+work=$(mktemp -d)
+cd "$work"
+curl --proto '=https' -fsS --max-filesize 10000000 --retry 1 --max-time 40 \
+  "https://codeload.github.com/yuxuan6426/EdgeInfer-Optimizer/tar.gz/$rev" -o source.tgz
+gzip -dc source.tgz > source.tar
+test "$(git get-tar-commit-id < source.tar)" = "$rev"
+tar -xzf source.tgz --strip-components=1 --no-same-owner
+echo SOURCE_COMMIT_VERIFIED
+timeout -k 5s 250s python -m pip install -q --root-user-action=ignore --only-binary=:all: \
+  --index-url https://pypi.org/simple --retries 1 --timeout 35 -c requirements-cpu.lock \
+  -r environments/cuda12.lock
+python -m pip check
+# Explicitly use the packaged CUDA 12 libraries. Cloud Run supplies the driver.
+libs=$(python - <<'PY'
+import pathlib, sysconfig
+root = pathlib.Path(sysconfig.get_path("purelib")) / "nvidia"
+print(":".join(str(p) for p in sorted(root.glob("*/lib"))))
+PY
+)
+export LD_LIBRARY_PATH="$libs:${LD_LIBRARY_PATH:-/usr/local/nvidia/lib64}"
+python - <<'PY'
+import importlib.metadata as md
+import onnxruntime as ort
+dist = sorted(d.name + "==" + d.version for d in md.distributions()
+              if d.name.startswith(("onnxruntime", "nvidia-")))
+print("RUNTIME", dist)
+assert [d for d in dist if d.startswith("onnxruntime")] == ["onnxruntime-gpu==1.24.4"]
+assert "CUDAExecutionProvider" in ort.get_available_providers()
+PY
+timeout -k 5s 150s python tools/provider-probe CUDAExecutionProvider
+echo EDGEINFER_PROBE_PASS
