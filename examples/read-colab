@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Recover one verified JSON file from a completed EdgeInfer Colab cell."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import runpy
+import sys
+
+if not __debug__:
+    raise SystemExit("Use a Python interpreter with assertions enabled.")
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def extract(lines):
+    # The launcher measures ASCII bytes including the terminal LF, then chunks
+    # the body without that LF. Do not strip spaces from a chunk at a wrap.
+    info = None
+    body = bytearray()
+    ended = False
+    for line in lines:
+        line = line.rstrip("\r\n")
+        if line.startswith("EDGE_TASK_FAILED"):
+            raise ValueError("cell reported a failure")
+        if line.startswith("EDGE_RECORD_BEGIN"):
+            assert info is None, "copy output from only one cell"
+            header = re.fullmatch(r"EDGE_RECORD_BEGIN ([0-9]+) ([a-f0-9]{64})", line)
+            assert header and 1 < int(header[1]) < 900000, "invalid record header"
+            info = int(header[1]), header[2]
+        elif line.startswith("EDGE_PART"):
+            assert info and not ended
+            marker, offset, chunk = line.split(" ", 2)
+            assert marker == "EDGE_PART" and str(len(body)) == offset, "missing or reordered part"
+            assert 0 < len(chunk) <= 1900 and len(body) + len(chunk) < info[0]
+            body.extend(chunk.encode("ascii"))
+        elif line.startswith("EDGE_RECORD_END"):
+            assert info and not ended and line == "EDGE_RECORD_END " + info[1], "wrong trailer"
+            ended = True
+        elif info and not ended and line:
+            raise ValueError("interrupted record, check for wrapped or missing lines")
+    assert info and ended, "copy the complete block including both record markers"
+    raw = bytes(body) + b"\n"
+    assert len(raw) == info[0] and sha256(raw).hexdigest() == info[1], "corrupt copy"
+    return raw
+
+
+def recover(raw, directory):
+    r = json.loads(raw)
+    if r["schema"] == "shared-reference-v1":
+        runpy.run_path(str(ROOT / "tools/review-shared"))["verify"](r)
+        name = "shared.json"
+    else:
+        runpy.run_path(str(ROOT / "tools/review-providers"))["review"](r, require_gpu=True)
+        runpy.run_path(str(ROOT / "tools/review-range"))["verify_nested"](r)
+        name = "providers.json"
+    assert r["environment"]["device"]["name"] in ("Tesla T4", "NVIDIA T4", "NVIDIA Tesla T4")
+    # Never replace a previous run. The output excludes unrelated cell messages.
+    directory.mkdir(parents=True, exist_ok=False)
+    target = directory / name
+    with target.open("xb") as handle:
+        handle.write(raw)
+    target.with_suffix(".sha256").write_text(sha256(raw).hexdigest() + "  " + name + "\n",
+                                            encoding="ascii")
+    return target
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("cell", help="Plain text cell output or - for standard input")
+    parser.add_argument("directory", type=Path, help="New directory for this record only")
+    args = parser.parse_args()
+    if args.cell == "-":
+        data = extract(sys.stdin)
+    else:
+        with Path(args.cell).open(encoding="utf-8-sig") as source:
+            data = extract(source)
+    print("RECOVERED", recover(data, args.directory), sha256(data).hexdigest())

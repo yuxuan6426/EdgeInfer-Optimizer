@@ -88,12 +88,44 @@ def check_pair(stem, out):
     print("PAIRED_RELEASE_PASS", stem, *(v["id"] for v in checked["tasks"].values()))
 
 
+def check_transport(path, destination):
+    raw = path.read_bytes()
+    assert raw.endswith(b"\n")
+    digest = sha256(raw).hexdigest()
+    lines = [f"EDGE_RECORD_BEGIN {len(raw)} {digest}"]
+    for i in range(0, len(raw) - 1, 1900):
+        lines.append("EDGE_PART " + str(i) + " " + raw[:-1][i:i+1900].decode("ascii"))
+    lines.append("EDGE_RECORD_END " + digest)
+    cell = "\r\n".join(["outside record", *lines, "RELEASING_T4", ""])
+    cmd = [sys.executable, "examples/read-colab", "-", str(destination)]
+    subprocess.run(cmd, input=cell.encode("ascii"), check=True, timeout=30)
+    output = destination / ("shared.json" if path.parent.name == "shared" else "providers.json")
+    assert output.read_bytes() == raw
+    hashes(output.with_suffix(".sha256"), {output.name})
+    again = subprocess.run(cmd, input=cell.encode("ascii"), capture_output=True, timeout=30)
+    assert again.returncode and b"FileExistsError" in again.stderr and output.read_bytes() == raw
+    extract = runpy.run_path("examples/read-colab")["extract"]
+    broken = [lines[:-1], lines[:2] + lines[3:], lines + lines,
+              lines + ["EDGE_TASK_FAILED 1"], lines[:1] + [lines[1][:-1] + "!"] + lines[2:],
+              [lines[0], lines[2], lines[1]] + lines[3:]]
+    for bad in broken:
+        try:
+            extract(bad)
+        except (AssertionError, ValueError):
+            continue
+        raise AssertionError("accepted broken record")
+    print("TRANSPORT_PASS", path.stem, "rejected", len(broken), "bad copies and an overwrite")
+
+
 def main():
     check_links()
     check_cpu()
     with TemporaryDirectory() as temp:
         for stem in sorted(PROVIDERS):
             check_pair(stem, Path(temp))
+            if stem.startswith("t4-"):
+                check_transport(Path("evidence/providers") / (stem + ".json"), Path(temp) / ("copy-" + stem))
+        check_transport(Path("evidence/shared/t4-03.json"), Path(temp) / "copy-t4-03")
     check_range = runpy.run_path("tools/review-range")["verify"]
     for stem in ("arm-01", "arm-02", "x86-01", "x86-02"):
         path = Path("evidence/range") / (stem + ".json")

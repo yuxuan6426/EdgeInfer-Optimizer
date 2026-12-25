@@ -9,6 +9,7 @@ on:
       - 'tools/review-range'
       - 'tools/check-release'
       - 'examples/show-choice'
+      - 'examples/read-colab'
       - 'examples/colab-t4.ipynb'
       - 'README.md'
       - 'CHANGELOG.md'
