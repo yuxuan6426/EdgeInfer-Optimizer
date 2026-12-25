@@ -113,13 +113,24 @@ def body(task, d, ep, rows):
                       checked={k: {f: v for f, v in a.items() if f != "hits"} for k, a in checked.items()})
 
 
+def device_is_t4(env):
+    return env["device"]["name"] in {"Tesla T4", "NVIDIA Tesla T4", "NVIDIA T4"}
+
+
 def generate(path, dest):
     payload = path.read_bytes()
     record = json.loads(payload)
     verify(record, require_gpu=path.stem.startswith("t4-"))
     env, tasks = record["environment"], record["tasks"]
     ep = env["providers"][1]
-    assert (path.stem.startswith("openvino-") and ep == OV) or (path.stem.startswith("t4-") and ep == CUDA)
+    if path.stem == "providers":
+        assert ep in (OV, CUDA)
+    elif path.stem.startswith("openvino-"):
+        assert ep == OV
+    elif path.stem.startswith("t4-"):
+        assert ep == CUDA and device_is_t4(env)
+    else:
+        raise ValueError("Use providers.json for a new run or an archived provider file")
     dest.mkdir(exist_ok=True, parents=True)
     digest = sha256(payload).hexdigest()
     device = env["device"]

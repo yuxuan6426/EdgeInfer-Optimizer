@@ -1,0 +1,25 @@
+task,name,provider,variant,threads,level,selected,screening,evidence,model_bytes,search_correct,search_count,p95_ms,serial_qps,process_peak_kib,gpu_used_mib,gpu_before_mib,setup_ms,first_ms,attempts,last_reason,median_gain_pct,holdout_correct,holdout_count,holdout_gate
+image,fp32-t1-g99,CPUExecutionProvider,fp32,1,99,1,pass,28 named-operators,26143,4937,4999,0.1291506,9157.167440867019,110980,,,6.543244,0.611248,0,,,4953,5001,pass
+image,rewrite-t1-g99,CPUExecutionProvider,rewrite,1,99,0,pass,28 named-operators,26202,4937,4999,0.13995,8681.291242237434,111480,,,5.112514,0.647481,1,p95,0.4590467993601167,4953,5001,pass
+image,int8-t1-g99,CPUExecutionProvider,int8,1,99,0,pass,28 named-operators,19931,4937,4999,0.18185654999999998,6443.630596001196,111340,,,7.187734,0.522215,0,,,4949,5001,pass
+image,fp32-t2-g99,CPUExecutionProvider,fp32,2,99,0,pass,28 named-operators,26143,4937,4999,0.12323125,9431.478715569356,111052,,,4.825144,0.541609,1,p95,-8.841553314629206,4953,5001,pass
+image,rewrite-t2-g99,CPUExecutionProvider,rewrite,2,99,0,pass,28 named-operators,26202,4937,4999,0.12864455,9152.434250056402,111472,,,4.402754,0.489439,1,p95,-13.21686824815991,,,
+image,int8-t2-g99,CPUExecutionProvider,int8,2,99,0,pass,28 named-operators,19931,4937,4999,0.30338404999999996,3816.4388332192375,111192,,,6.670267,0.675852,0,,,,,
+image,alt-fp32-t1-g99,CUDAExecutionProvider,fp32,1,99,0,pass,28 named-operators,26143,4937,4999,0.19671434999999998,7299.453891357118,552268,129,111,267.919058,158.735032,0,,,,,
+image,alt-rewrite-t1-g99,CUDAExecutionProvider,rewrite,1,99,0,pass,28 named-operators,26202,4937,4999,0.18740939999999998,6269.745780617834,552324,129,111,336.632258,263.511509,1,p95,-80.04253628587703,,,
+image,alt-int8-t1-g99,CUDAExecutionProvider,int8,1,99,0,pass,28 named-operators,19931,4936,4999,0.25721235,4314.400736209342,608516,129,111,250.580984,225.728127,0,,,,,
+image,alt-fp32-t2-g99,CUDAExecutionProvider,fp32,2,99,0,pass,28 named-operators,26143,4937,4999,0.1562185,7849.295103864816,552256,129,111,283.640291,166.634524,1,p95,-92.66615471769379,,,
+image,alt-rewrite-t2-g99,CUDAExecutionProvider,rewrite,2,99,0,pass,28 named-operators,26202,4937,4999,0.14381729999999998,7807.811500691626,552516,129,111,268.409024,167.535499,1,p95,-87.01165791422716,4953,5001,pass
+image,alt-int8-t2-g99,CUDAExecutionProvider,int8,2,99,0,pass,28 named-operators,19931,4936,4999,0.3066403,4137.642398256149,509644,129,111,243.382615,159.756999,0,,,,,
+text,fp32-t1-g99,CPUExecutionProvider,fp32,1,99,0,pass,"16 named-operators, 32 named-operators, 64 named-operators",267955711,397,435,93.92508825,20.9821093455997,504456,,,678.722803,47.602353,0,,,397,437,pass
+text,rewrite-t1-g99,CPUExecutionProvider,rewrite,1,99,0,pass,"16 named-operators, 32 named-operators, 64 named-operators",267921929,397,435,93.44690415,17.78165388591549,503984,,,529.932839,37.882241,1,p95,-1.7625367938243208,397,437,pass
+text,int8-t1-g99,CPUExecutionProvider,int8,1,99,0,rejected,keep_fp32,139083311,211,435,,,,,,,,0,,,212,437,keep_fp32
+text,fp32-t2-g99,CPUExecutionProvider,fp32,2,99,0,pass,"16 named-operators, 32 named-operators, 64 named-operators",267955711,397,435,62.41517284999999,25.35026139288279,503536,,,509.022931,34.168309,1,p95,-8.359207320518195,,,
+text,rewrite-t2-g99,CPUExecutionProvider,rewrite,2,99,0,pass,"16 named-operators, 32 named-operators, 64 named-operators",267921929,397,435,60.568205899999995,25.514508385706126,503856,,,509.763658,34.75701,1,p95,-6.3632164509687685,397,437,pass
+text,int8-t2-g99,CPUExecutionProvider,int8,2,99,0,rejected,keep_fp32,139083311,211,435,,,,,,,,0,,,,,
+text,alt-fp32-t1-g99,CUDAExecutionProvider,fp32,1,99,0,pass,"16 named-operators, 32 named-operators, 64 named-operators",267955711,397,435,2.6698643499999997,474.94189353087467,786072,641,111,740.945028,76.84956,0,,,,,
+text,alt-rewrite-t1-g99,CUDAExecutionProvider,rewrite,1,99,0,pass,"16 named-operators, 32 named-operators, 64 named-operators",267921929,397,435,2.64787655,479.3582667900671,785892,641,111,788.079148,73.696271,1,stable-p95,93.84813172271451,,,
+text,alt-int8-t1-g99,CUDAExecutionProvider,int8,1,99,0,rejected,keep_fp32,139083311,213,435,,,,,,,,0,,,,,
+text,alt-fp32-t2-g99,CUDAExecutionProvider,fp32,2,99,0,pass,"16 named-operators, 32 named-operators, 64 named-operators",267955711,397,435,2.58564615,481.5134410444393,786292,641,111,723.454131,70.68573,1,stable-p95,93.8475657177969,,,
+text,alt-rewrite-t2-g99,CUDAExecutionProvider,rewrite,2,99,1,pass,"16 named-operators, 32 named-operators, 64 named-operators",267921929,397,435,2.59501465,478.819537465115,784920,641,111,717.688355,72.355501,1,stable-p95,94.33516130834586,397,437,pass
+text,alt-int8-t2-g99,CUDAExecutionProvider,int8,2,99,0,rejected,keep_fp32,139083311,213,435,,,,,,,,0,,,,,

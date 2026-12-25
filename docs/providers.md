@@ -2,6 +2,34 @@
 
 This experiment keeps one input policy, one model set, one ONNX Runtime wheel and one host. It separates a faster runtime from changes in graph, thread count and precision. Each row starts with the original single-thread CPU configuration measured in the **same pair**.
 
+## ORT CPU and Tesla T4 on one Colab runtime
+
+[Notebook used for the first run](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/b392f827bb48e3bc5d40aadda00f2ff29b08456b/examples/colab-t4.ipynb) · [Benchmark source](https://github.com/yuxuan6426/EdgeInfer-Optimizer/tree/b8ad56a5a1c1fb471cf1a7d4be1dc126f773e657) · [Raw record](../evidence/providers/t4-01.json) · [SHA-256](../evidence/providers/t4-01.sha256) · [HTML](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/main/results/providers/t4-01/report.html?raw=1) · [CSV](../results/providers/t4-01/decisions.csv) · [Summary](../results/providers/t4-01/summary.json)
+
+Both providers came from the same ONNX Runtime GPU 1.24.4 wheel under Python 3.11.14. The runtime reported a Xeon at 2.00 GHz with two logical CPUs and one Tesla T4 with 15,360 MiB, driver 580.82.07. The numerical stack included CUDA runtime 12.8.90 and cuDNN 9.10.2.21. The time interval includes transfers required by synchronous host inputs and outputs.
+
+| Configuration | CPU reference P95 in ms | Candidate P95 in ms | Median change in P95 | Search and holdout |
+| --- | --- | --- | ---: | --- |
+| Digits, CUDA rewritten FP32, two host threads | 0.1614 / 0.1440 / 0.1402 | 0.2832 / 0.2696 / 0.2622 | 87.01% higher | 4,937/4,999 and 4,953/5,001 |
+| Sentiment, CUDA FP32, two host threads | 84.601 / 67.371 / 84.630 | 5.205 / 5.161 / 5.185 | 93.85% lower | 397/435, no holdout |
+| Sentiment, CUDA rewritten FP32, one host thread | 68.120 / 86.121 / 83.659 | 5.179 / 5.186 / 5.147 | 93.85% lower | 397/435, no holdout |
+| Sentiment, CUDA rewritten FP32, two host threads | 93.222 / 92.655 / 69.621 | 5.240 / 5.249 / 5.159 | 94.34% lower | 397/435 and 397/437 |
+
+**Decision.** Keep one-thread CPU FP32 for digits. The frozen paired-gain rule selected rewritten CUDA FP32 with two host threads for sentiment. CPU P95 varies across pairs. The last two rows show why a higher percentage improvement can coincide with a higher absolute candidate P95. The first run provides strong evidence for moving this workload onto CUDA. It does not establish an advantage for a specific host thread count or for rewriting the graph on CUDA.
+
+At input length 16 the selected text profile contains 48 MatMul and two Gemm executions on the T4. The CPU handles 18 Concat, 13 Gather and 13 Unsqueeze events. The reviewer requires evidence at lengths 16, 32 and 64, and checks for a named convolution on the digit example. The rejected INT8 text requests missed the search accuracy threshold before profiling. See the [separate range experiment](quantization-range.md).
+
+The selected text variant uses a 267,921,929-byte graph. The short test measured 478.8 serial requests/s and 784,920 KiB peak process RSS. NVIDIA's whole-device usage was 111 MiB before and 641 MiB after one call per width in a separate session. This is a snapshot, with other allocations included. Use the paired table for the decision and the CSV for resource planning.
+
+[Independent reconstruction 51738311106](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51738311106) ran on GitHub Actions, Intel Xeon Platinum 8573C. The offline reviewer recalculates quantiles, counts and placement decisions. Reconstructing a record runs no new GPU inference.
+
+```bash
+(cd evidence/providers && sha256sum -c t4-01.sha256)
+python tools/review-providers --require-gpu evidence/providers/t4-01.json
+python tools/test-provider-replay evidence/providers/t4-01.json
+(cd results/providers/t4-01 && sha256sum -c SHA256SUMS)
+```
+
 ## ORT CPU and OpenVINO CPU
 
 [Run 51732353965](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51732353965) · [Raw record](../evidence/providers/openvino-01.json) · [SHA-256](../evidence/providers/openvino-01.sha256) · [HTML](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/main/results/providers/openvino-01/report.html?raw=1) · [CSV](../results/providers/openvino-01/decisions.csv) · [Summary](../results/providers/openvino-01/summary.json)

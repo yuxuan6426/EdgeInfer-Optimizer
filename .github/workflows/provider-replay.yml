@@ -63,6 +63,16 @@ jobs:
             report="$RUNNER_TEMP/$stem"
             python tools/report-providers "$raw" "$report" --emit
             (cd "$report" && sha256sum -c SHA256SUMS)
+            # Check the exact input and output names used after a new search.
+            fresh="$RUNNER_TEMP/default-$stem"
+            mkdir -p "$fresh/out"
+            cp "$raw" "$fresh/out/providers.json"
+            python tools/report-providers "$fresh/out/providers.json" "$fresh/out/portable"
+            (cd "$fresh/out/portable" && sha256sum -c SHA256SUMS)
+            for name in summary.json decisions.csv; do
+              cmp "$fresh/out/portable/$name" "$report/$name"
+            done
+            echo "DEFAULT_REPORT_PASS $stem"
             if [[ -d "results/providers/$stem" ]]; then
               diff -ru "results/providers/$stem" "$report"
             fi
