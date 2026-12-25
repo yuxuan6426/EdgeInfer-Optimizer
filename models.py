@@ -18,9 +18,7 @@ TOLERANCE = {"image": {"atol": 1e-5, "rtol": 1e-4},
              "text": {"atol": 1e-4, "rtol": 1e-4}}
 
 
-def path_for(kind, variant):
-    suffix = "" if variant == "fp32" else "-" + variant
-    return WORK / f"{kind}{suffix}.onnx"
+from worker import model_path as path_for
 
 
 def inspect_graph(path):

@@ -1,0 +1,106 @@
+"""Isolated ORT performance and execution-provider measurements on Linux."""
+from collections import Counter
+import json
+from pathlib import Path
+import resource
+import sys
+from time import perf_counter_ns
+
+import numpy as np
+import onnxruntime as ort
+
+from sources import CPU, WORK, feed, rows
+
+POOL = {"session.intra_op.allow_spinning": "0", "session.inter_op.allow_spinning": "0"}
+BASE = dict(variant="fp32", threads=1, level=99)
+MAIN_OP = ("Conv", "Gemm", "MatMul", "Attention", "QLinearConv")
+
+
+def key(cfg):
+    return f'{cfg["variant"]}-t{cfg["threads"]}-g{cfg["level"]}'
+
+
+def model_path(kind, variant):
+    suffix = "" if variant == "fp32" else "-" + variant
+    return WORK / f"{kind}{suffix}.onnx"
+
+
+def session(kind, cfg, trace=False):
+    opt = ort.SessionOptions()
+    opt.inter_op_num_threads = 1
+    opt.intra_op_num_threads = cfg["threads"]
+    opt.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    opt.graph_optimization_level = {1: ort.GraphOptimizationLevel.ORT_ENABLE_BASIC,
+                                    99: ort.GraphOptimizationLevel.ORT_ENABLE_ALL}[cfg["level"]]
+    for k, v in POOL.items():
+        opt.add_session_config_entry(k, v)
+    if trace:
+        opt.enable_profiling = True
+        opt.profile_file_prefix = str(WORK / "diagnostic")
+        opt.add_session_config_entry("session.record_ep_graph_assignment_info", "1")
+    sess = ort.InferenceSession(str(model_path(kind, cfg["variant"])), opt, providers=[CPU])
+    sess.disable_fallback()
+    if sess.get_providers() != [CPU]:
+        raise RuntimeError("requested CPU provider missing")
+    return sess
+
+
+def forward(sess, inputs):
+    start = perf_counter_ns()
+    out = sess.run(None, inputs)
+    ns = perf_counter_ns() - start
+    return ns, out[0]
+
+
+def measure(kind, cfg):
+    data = rows(kind)["search"][:100]
+    start = perf_counter_ns()
+    sess = session(kind, cfg)
+    create = perf_counter_ns() - start
+    inputs = [feed(kind, sess, x) for _, x, _ in data]
+    cold, _ = forward(sess, inputs[0])
+    for values in inputs[:20]:
+        sess.run(None, values)
+    samples = [forward(sess, v)[0] for v in inputs[20:]]
+    # Whole-process high-water mark, including data preparation and ORT,
+    # captured before a separate diagnostic session is created.
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    del sess
+    diag = session(kind, cfg, trace=True)
+    assigned = Counter((sub.ep_name, n.op_type)
+                       for sub in diag.get_provider_graph_assignment_info() for n in sub.get_nodes())
+    shapes = {}
+    for sample in inputs:
+        shapes.setdefault(tuple(tuple(x.shape) for x in sample.values()), sample)
+    for sample in shapes.values():
+        diag.run(None, sample)
+    profile = Path(diag.end_profiling())
+    events = json.loads(profile.read_text())
+    profile.unlink()
+    executed = Counter((e["args"].get("provider", "unknown"), e["args"].get("op_name", "unknown"))
+                       for e in events if e.get("cat") == "Node"
+                       and e.get("name", "").endswith("_kernel_time"))
+    def format_ops(ops):
+        return {f"{ep}/{op}": count for (ep, op), count in sorted(ops.items())}
+    return dict(create_ns=create, cold_ns=cold, peak_rss_kib=peak, vram_bytes=None,
+                raw_ns=samples, registered=diag.get_providers(), shapes=len(shapes),
+                assigned=format_ops(assigned), executed=format_ops(executed))
+
+
+def device_status(result, provider=CPU):
+    if not result or not result.get("registered") or not result.get("assigned") or not result.get("executed"):
+        return "insufficient"
+    if provider not in result["registered"]:
+        return "keep_fp32"
+    for field in ("assigned", "executed"):
+        core = [s.split("/", 1)[0] for s, count in result[field].items()
+                if count > 0 and any(k in s.split("/", 1)[-1] for k in MAIN_OP)]
+        if not core:
+            return "insufficient"
+        if set(core) != {provider}:
+            return "keep_fp32"
+    return "pass"
+
+
+if __name__ == "__main__":
+    print(json.dumps(measure(sys.argv[1], json.loads(sys.argv[2])), allow_nan=False))

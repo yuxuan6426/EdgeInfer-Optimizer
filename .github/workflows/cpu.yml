@@ -29,7 +29,7 @@ jobs:
       PIP_NO_CACHE_DIR: '1'
     if: github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 27
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -48,17 +48,19 @@ jobs:
       - name: Install CPU-only dependencies and validate their versions
         run: |
           timeout 180s python -m pip install --no-deps --only-binary=:all: --index-url https://download.pytorch.org/whl/cpu torch==2.8.0+cpu
-          timeout 300s python -m pip install --only-binary=:all: -r requirements.txt
+          timeout 300s python -m pip install --only-binary=:all: -r requirements.txt -c requirements-cpu.lock
           python -m pip check
           python -m pip list --format=freeze | sort | sed 's/^/DEP /'
       - name: Verify pinned models, disjoint evaluation splits and label mapping
         run: timeout 300s python sources.py
       - name: Check upstream Olive search and metrics
-        if: always()
         run: timeout 60s python search.py
       - name: Build and compare image graphs
-        if: always()
         run: timeout 100s python models.py image
       - name: Build and compare text graphs
-        if: always()
         run: timeout 150s python models.py text
+      - name: Compare the three CPU rankings on MNIST
+        run: timeout 240s python screen.py image
+      - name: Compare the three CPU rankings on SST-2
+        if: always()
+        run: timeout 540s python screen.py text
