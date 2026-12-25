@@ -30,6 +30,24 @@ python tools/test-provider-replay evidence/providers/t4-01.json
 (cd results/providers/t4-01 && sha256sum -c SHA256SUMS)
 ```
 
+## Independent T4 repeat
+
+[Source](https://github.com/yuxuan6426/EdgeInfer-Optimizer/tree/673a3c9c675f869b5a73a26b43bd2fac4f339a3d) · [Raw record](../evidence/providers/t4-02.json) · [Checksum](../evidence/providers/t4-02.sha256) · [HTML](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/main/results/providers/t4-02/report.html?raw=1) · [CSV](../results/providers/t4-02/decisions.csv) · [Summary](../results/providers/t4-02/summary.json) · [Independent reconstruction](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51739424663)
+
+After releasing the first runtime, we started a new Colab session. Both sessions reported the same operating configuration, though the service provides no assurance that the physical hosts differed. The second retained CPU FP32 for digits at 4,953/5,001. For sentiment, all four INT8 proposals failed accuracy screening again. The predeclared paired-gain rule froze CUDA rewritten FP32 with **one** host thread. Both this candidate and the CPU reference got 397/437 correct.
+
+| Round | Same-session one-thread FP32 CPU P95 | CUDA rewritten FP32 P95 | Reduction |
+| --- | ---: | ---: | ---: |
+| 1 | 101.437 ms | 5.179 ms | 94.89% |
+| 2 | 104.590 ms | 5.240 ms | 94.99% |
+| 3 | 103.729 ms | 5.211 ms | 94.98% |
+
+**What repeated?** The digit model stayed on CPU and the text model ran in FP32 on CUDA. The host thread count changed. In the second run the two-thread CUDA rewrite had lower absolute median P95 than the one-thread rewrite. In the first run the opposite occurred. The frozen rule compares each candidate to its own interleaved CPU reference. That reference moved enough to affect the ranking between close CUDA choices. Treat the thread settings as examples to recheck. Both runs use the same labeled examples.
+
+For the selected text run the 80-request short test measured 464.8 serial requests/s with 785,584 KiB process high-water RSS. A separate session sampled whole-device memory at 111 and 649 MiB. Cold starts, model bytes, screening rates and all paired measurements are in the linked files. Search on the target machine before picking a deployment setting.
+
+The notebook code in the second run was edited in a disposable Colab copy. Its [public version](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/4de2770953d81575fdd78e4106c911536b8843ad/examples/colab-t4.ipynb) pins the benchmark source above, streams progress and limits the command to 45 minutes. The worker returned the result directly and released itself. No personal storage was mounted.
+
 ## ORT CPU and OpenVINO CPU
 
 [Run 51732353965](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51732353965) · [Raw record](../evidence/providers/openvino-01.json) · [SHA-256](../evidence/providers/openvino-01.sha256) · [HTML](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/main/results/providers/openvino-01/report.html?raw=1) · [CSV](../results/providers/openvino-01/decisions.csv) · [Summary](../results/providers/openvino-01/summary.json)

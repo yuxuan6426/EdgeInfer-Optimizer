@@ -53,6 +53,23 @@ class Evidence(unittest.TestCase):
             t[field][CPU + "/Gemm"] = 1
             self.assertEqual(explain_trace(t, CUDA, "text")[0], "keep_fp32")
 
+    def test_mixed_integer_trace_order(self):
+        for field in ("assigned", "executed"):
+            for first in (True, False):
+                with self.subTest(field=field, first=first):
+                    t = record(CUDA, "MatMul", "MatMul")
+                    unknown = {CPU + "/DynamicQuantizeLinear": 26}
+                    dense = {CPU + "/MatMulInteger": 38}
+                    t[field].update(unknown | dense if first else dense | unknown)
+                    self.assertEqual(explain_trace(t, CUDA, "text"),
+                                     ("keep_fp32", "main-fallback-" + field))
+        t = record(CUDA, "MatMul", "MatMul")
+        t["assigned"][CPU + "/DynamicQuantizeLinear"] = 26
+        self.assertEqual(explain_trace(t, CUDA, "text")[0], "insufficient")
+        t["executed"][CPU + "/MatMulInteger"] = 38
+        self.assertEqual(explain_trace(t, CUDA, "text"), ("keep_fp32", "main-fallback-executed"))
+        self.assertEqual(explain_trace(t, CUDA, "text", original_order=True)[0], "insufficient")
+
     def test_buckets(self):
         widths = [16, 32, 64]
         t = {"by_width": {str(w): record() for w in widths}}

@@ -1,0 +1,386 @@
+{
+  "environment": {
+    "revision": "673a3c9c675f869b5a73a26b43bd2fac4f339a3d",
+    "run": "",
+    "arch": "x86_64",
+    "cpu": "Intel(R) Xeon(R) CPU @ 2.00GHz",
+    "affinity": 2,
+    "python": "3.11.14",
+    "packages": {
+      "numpy": "1.26.4",
+      "onnx": "1.20.1",
+      "olive-ai": "0.13.0",
+      "torch": "2.8.0+cpu",
+      "pyarrow": "22.0.0",
+      "tokenizers": "0.22.2",
+      "transformers": "4.57.6",
+      "opentelemetry-sdk": "1.39.1",
+      "onnxruntime-gpu": "1.24.4",
+      "nvidia-cublas-cu12": "12.8.4.1",
+      "nvidia-cuda-nvrtc-cu12": "12.8.93",
+      "nvidia-cuda-runtime-cu12": "12.8.90",
+      "nvidia-cudnn-cu12": "9.10.2.21",
+      "nvidia-cufft-cu12": "11.3.3.83",
+      "nvidia-curand-cu12": "10.3.9.90",
+      "nvidia-nvjitlink-cu12": "12.8.93"
+    },
+    "device": {
+      "type": "GPU",
+      "name": "Tesla T4",
+      "memory_mib": 15360,
+      "driver": "580.82.07"
+    },
+    "providers": [
+      "CPUExecutionProvider",
+      "CUDAExecutionProvider"
+    ],
+    "batch": 1,
+    "concurrency": 1
+  },
+  "record_sha256": "150820cc1fdc13d64797ea3ac04e6dceb4e5043a3016c4e4d5bdb696edc9f5d6",
+  "tasks": {
+    "image": {
+      "winner": "fp32-t1-g99",
+      "frozen": "fp32-t1-g99",
+      "paired": [
+        {
+          "name": "rewrite-t1-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            0.1359466,
+            0.08976335,
+            0.0878624
+          ],
+          "candidate_ms": [
+            0.14266025,
+            0.08830239999999999,
+            0.0871422
+          ],
+          "gains_pct": [
+            -4.93844641940291,
+            1.627557349408191,
+            0.8196907892340719
+          ],
+          "median_pct": 0.8196907892340719
+        },
+        {
+          "name": "alt-rewrite-t1-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            0.12930315,
+            0.1228995,
+            0.12226705
+          ],
+          "candidate_ms": [
+            0.22778189999999998,
+            0.2649155,
+            0.25230515
+          ],
+          "gains_pct": [
+            -76.1611376056963,
+            -115.55457914800324,
+            -106.3558006838311
+          ],
+          "median_pct": -106.3558006838311
+        },
+        {
+          "name": "rewrite-t2-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            0.167846,
+            0.1571935,
+            0.1516891
+          ],
+          "candidate_ms": [
+            0.17645070000000002,
+            0.16793735,
+            0.1667836
+          ],
+          "gains_pct": [
+            -5.126544570618348,
+            -6.834792787233572,
+            -9.950945717259845
+          ],
+          "median_pct": -6.834792787233572
+        },
+        {
+          "name": "alt-fp32-t2-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            0.11954605,
+            0.1168487,
+            0.11826775
+          ],
+          "candidate_ms": [
+            0.2153705,
+            0.24876620000000002,
+            0.22046054999999998
+          ],
+          "gains_pct": [
+            -80.15693533997982,
+            -112.89599285229521,
+            -86.40800218149062
+          ],
+          "median_pct": -86.40800218149062
+        },
+        {
+          "name": "alt-fp32-t1-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            0.2087659,
+            0.1557778,
+            0.11694660000000001
+          ],
+          "candidate_ms": [
+            0.36493709999999996,
+            0.2710516,
+            0.22039029999999998
+          ],
+          "gains_pct": [
+            -74.80685303490657,
+            -73.99886248233062,
+            -88.45379002040248
+          ],
+          "median_pct": -74.80685303490657
+        },
+        {
+          "name": "int8-t1-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            0.09586915,
+            0.09811795,
+            0.1218814
+          ],
+          "candidate_ms": [
+            0.20464945,
+            0.21930229999999998,
+            0.25816475
+          ],
+          "gains_pct": [
+            -113.4674710269152,
+            -123.5088482790351,
+            -111.81636410477726
+          ],
+          "median_pct": -113.4674710269152
+        }
+      ],
+      "checked": {
+        "fp32-t1-g99": {
+          "n": 5001,
+          "correct": 4953,
+          "max_abs": 0.0,
+          "tolerance_ratio": 0.0,
+          "quality": "pass"
+        },
+        "rewrite-t1-g99": {
+          "n": 5001,
+          "correct": 4953,
+          "max_abs": 0.0,
+          "tolerance_ratio": 0.0,
+          "quality": "pass"
+        },
+        "int8-t1-g99": {
+          "n": 5001,
+          "correct": 4949,
+          "max_abs": 6.767246246337891,
+          "tolerance_ratio": null,
+          "quality": "pass"
+        },
+        "alt-rewrite-t1-g99": {
+          "n": 5001,
+          "correct": 4953,
+          "max_abs": 1.71661376953125e-05,
+          "tolerance_ratio": 0.4381679571432865,
+          "quality": "pass"
+        }
+      }
+    },
+    "text": {
+      "winner": "alt-rewrite-t1-g99",
+      "frozen": "alt-rewrite-t1-g99",
+      "paired": [
+        {
+          "name": "alt-fp32-t1-g99",
+          "n": 200,
+          "decision": "recommend",
+          "reason": "stable-p95",
+          "baseline_ms": [
+            74.61660884999999,
+            76.61205634999999,
+            96.16421275
+          ],
+          "candidate_ms": [
+            5.155598299999999,
+            5.1802875,
+            5.143472099999999
+          ],
+          "gains_pct": [
+            93.09054863326183,
+            93.23828683525474,
+            94.65136566617399
+          ],
+          "median_pct": 93.23828683525474
+        },
+        {
+          "name": "alt-rewrite-t1-g99",
+          "n": 200,
+          "decision": "recommend",
+          "reason": "stable-p95",
+          "baseline_ms": [
+            101.43712075,
+            104.59018595,
+            103.7285707
+          ],
+          "candidate_ms": [
+            5.17899625,
+            5.2401368,
+            5.2109675
+          ],
+          "gains_pct": [
+            94.89437770738381,
+            94.98983891040687,
+            94.97634309926917
+          ],
+          "median_pct": 94.97634309926917
+        },
+        {
+          "name": "alt-rewrite-t2-g99",
+          "n": 200,
+          "decision": "recommend",
+          "reason": "stable-p95",
+          "baseline_ms": [
+            97.5678933,
+            72.25895995,
+            80.09867659999999
+          ],
+          "candidate_ms": [
+            5.176894900000001,
+            5.149307599999999,
+            5.14037675
+          ],
+          "gains_pct": [
+            94.69405895228036,
+            92.87381439815479,
+            93.58244484403878
+          ],
+          "median_pct": 93.58244484403878
+        },
+        {
+          "name": "rewrite-t2-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            100.4677998,
+            89.99803655,
+            102.0312538
+          ],
+          "candidate_ms": [
+            106.99673115,
+            77.02432565000001,
+            107.88333545
+          ],
+          "gains_pct": [
+            -6.498531233884974,
+            14.41554882454862,
+            -5.735577513798988
+          ],
+          "median_pct": -5.735577513798988
+        },
+        {
+          "name": "rewrite-t1-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            89.1466382,
+            103.44775865000001,
+            89.033439
+          ],
+          "candidate_ms": [
+            85.44611665000001,
+            102.29574685,
+            84.3340417
+          ],
+          "gains_pct": [
+            4.151050028042519,
+            1.1136169744360114,
+            5.278238550349703
+          ],
+          "median_pct": 4.151050028042519
+        },
+        {
+          "name": "fp32-t2-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            100.71593290000001,
+            79.9538168,
+            99.5552833
+          ],
+          "candidate_ms": [
+            109.1972763,
+            75.58347309999999,
+            109.37178295
+          ],
+          "gains_pct": [
+            -8.421054301727095,
+            5.466085141291114,
+            -9.860350274348566
+          ],
+          "median_pct": -8.421054301727095
+        }
+      ],
+      "checked": {
+        "fp32-t1-g99": {
+          "n": 437,
+          "correct": 397,
+          "max_abs": 0.0,
+          "tolerance_ratio": 0.0,
+          "quality": "pass"
+        },
+        "rewrite-t1-g99": {
+          "n": 437,
+          "correct": 397,
+          "max_abs": 0.0,
+          "tolerance_ratio": 0.0,
+          "quality": "pass"
+        },
+        "int8-t1-g99": {
+          "n": 437,
+          "correct": 212,
+          "max_abs": 4.730189613299444,
+          "tolerance_ratio": null,
+          "quality": "keep_fp32"
+        },
+        "alt-rewrite-t1-g99": {
+          "n": 437,
+          "correct": 397,
+          "max_abs": 1.8149614334106445e-05,
+          "tolerance_ratio": 0.14431262522200802,
+          "quality": "pass"
+        },
+        "rewrite-t2-g99": {
+          "n": 437,
+          "correct": 397,
+          "max_abs": 0.0,
+          "tolerance_ratio": 0.0,
+          "quality": "pass"
+        }
+      }
+    }
+  }
+}

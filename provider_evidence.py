@@ -16,7 +16,7 @@ MAIN = {
 }
 
 
-def explain_trace(trace, target, task):
+def explain_trace(trace, target, task, *, original_order=False):
     if not isinstance(trace, dict):
         return "insufficient", "trace"
     registered = trace.get("registered", [])
@@ -25,6 +25,7 @@ def explain_trace(trace, target, task):
     if registered != ([CPU] if target == CPU else [target, CPU]):
         return "keep_fp32", "provider-order"
     groups = []
+    unreviewed = None
     for field in ("assigned", "executed"):
         counts = trace.get(field)
         if not isinstance(counts, dict) or not counts:
@@ -40,9 +41,17 @@ def explain_trace(trace, target, task):
                 if any(t in op for t in DENSE):
                     return "keep_fp32", "main-fallback-" + field
                 if op not in AUX:
-                    return "insufficient", "unreviewed-fallback-" + field
+                    # Inspect all operators before deciding. An unsupported auxiliary
+                    # operation must not hide an explicit dense fallback later on.
+                    reason = "unreviewed-fallback-" + field
+                    if original_order:
+                        return "insufficient", reason
+                    unreviewed = unreviewed or reason
             nodes.append((owner, op, n))
         groups.append(nodes)
+
+    if unreviewed:
+        return "insufficient", unreviewed
 
     def core(nodes):
         return any(ep == target and op in MAIN[task] for ep, op, _ in nodes)
@@ -62,11 +71,11 @@ def explain_trace(trace, target, task):
     return "insufficient", "no-main-execution"
 
 
-def covered(timing, target, task, widths):
+def covered(timing, target, task, widths, *, original_order=False):
     shapes = timing.get("by_width", {})
     if not isinstance(shapes, dict) or not widths or set(shapes) != set(map(str, widths)):
         return "insufficient", {"reason": "shape-coverage"}
-    decisions = {k: explain_trace(t, target, task) for k, t in shapes.items()}
+    decisions = {k: explain_trace(t, target, task, original_order=original_order) for k, t in shapes.items()}
     for bad in ("keep_fp32", "insufficient"):
         if any(v[0] == bad for v in decisions.values()):
             return bad, decisions

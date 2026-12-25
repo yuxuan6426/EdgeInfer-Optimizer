@@ -28,3 +28,40 @@ For a new T4 session, an optional [separate trace](../tools/trace-int8) checks t
 [Run 51735065775](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51735065775) compared [EPYC 9V45](../evidence/range/x86-02.json) and [Neoverse-N2](../evidence/range/arm-02.json) at the same [source revision](https://github.com/yuxuan6426/EdgeInfer-Optimizer/tree/673a3c9c675f869b5a73a26b43bd2fac4f339a3d). Both passed all three integer checks. The unsigned graph with fourteen projections left in FP32 scored 393 and 392 respectively, versus 397 for FP32. That one answer changes the threshold decision on the search split. Full signed INT8 with graph optimization level 99 got 397 on both workers. These controls have no additional holdout or latency evaluation.
 
 Check an individual record with `python tools/review-range evidence/range/arm-02.json`. For a T4 record carrying an optional diagnostic, use the same reviewer on the complete paired record. The reviewer checks the host, graph and split against the main measurement. The two experiments use the same examples.
+
+## T4 host CPU and mixed execution
+
+[The second Colab record](../evidence/providers/t4-02.json) stores the measurements under `diagnostic`. The host reported a Xeon at 2.00 GHz with AVX2, AVX-512F and AVX-512BW visible. The VNNI flags checked by the script were absent. This describes what the VM exposed.
+
+| MatMulInteger case, input 255, K = 768 | Exact int32 value | Observed on the Colab CPU | Different out of 64 |
+| --- | ---: | ---: | ---: |
+| Signed 127 | 24,871,680 | 12,582,528 | 64 |
+| Signed 63 | 12,337,920 | 12,337,920 | 0 |
+| Unsigned 127 | 24,871,680 | 24,871,680 | 0 |
+
+The first result equals 384 × 32,767, consistent with summing 384 saturated signed 16-bit partial products. The model-level failure and the isolated product are separate observations. This experiment does not identify an executed instruction or show how much of the model's score loss it explains.
+
+| Weights and exclusions | Correct out of 435 | Search gate |
+| --- | ---: | --- |
+| Original FP32 | 397 | Reference |
+| Signed INT8, full ORT graph optimization | 211 | Reject |
+| Signed INT8, basic graph optimization | 214 | Reject |
+| Signed reduced range | 392 | Reject |
+| Unsigned | 390 | Reject |
+| Signed reduced range, last two left in FP32 | 392 | Reject |
+| Signed reduced range, first six and final eight left in FP32 | 392 | Reject |
+| Unsigned, first six and final eight left in FP32 | 393 | Pass on search only |
+
+Four net losses pass and five fail at this sample size. The last row kept 24 integer projections and used 183,247,729 bytes. It has no holdout evaluation, timing or deployment recommendation. Its 393 correct answers split into 93/98, 210/233 and 90/104 at lengths 16, 32 and 64.
+
+### Why the CUDA-requested INT8 result is excluded
+
+The separate trace observed **38 MatMulInteger and 26 DynamicQuantizeLinear operations on CPU** at each length. Twelve MatMul operations executed on CUDA. The profile also includes device transfers. Reading only the requested provider would miss this mixed path. The selected FP32 text profiles, by contrast, show 48 CUDA MatMul and two CUDA Gemm events per length.
+
+The archived classifier reported `insufficient` because an unfamiliar CPU operation appeared before MatMulInteger. The current [classifier](../provider_evidence.py) reports the explicit dense fallback, independent of the order of these operations. [The range reviewer](../tools/review-range) checks the original reason using the original order for the pinned source and displays the current interpretation separately. The search excluded INT8 on accuracy before this trace was taken. Neither interpretation changes the winner.
+
+```bash
+(cd evidence/providers && sha256sum -c t4-02.sha256)
+python tools/review-range evidence/providers/t4-02.json
+python tools/review-providers --require-gpu evidence/providers/t4-02.json
+```

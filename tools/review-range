@@ -70,6 +70,7 @@ def verify_nested(record):
     env = record["environment"]
     assert r["revision"] == env["revision"]
     assert r["host"]["cpu"] == env["cpu"] and r["host"]["arch"] == env["arch"]
+    assert r["host"]["python"] == env["python"] and r["host"]["ort"] == env["packages"]["onnxruntime-gpu"]
     text = record["tasks"]["text"]
     assert text["graphs"]["int8"]["sha256"] == r["graphs"]["int8"]["sha256"]
     for name, item in [("fp32", r["reference"]), ("int8", r["search"]["int8-g99"])]:
@@ -78,9 +79,20 @@ def verify_nested(record):
         a = d["assignment"]
         assert a["graph"] == r["graphs"]["int8"]["sha256"] and a["split"] == r["split"]
         assert a["provider"] == CUDA and a["revision"] == env["revision"]
-        state, reasons = covered(a["trace"], CUDA, "text", r["split"]["widths"])
-        assert state == a["state"] and json.loads(json.dumps(reasons)) == a["reasons"]
-        print("INT8_ASSIGNMENT_REVIEW", state, reasons)
+        trace = a["trace"]
+        widths = r["split"]["widths"]
+        legacy = env["revision"] == "673a3c9c675f869b5a73a26b43bd2fac4f339a3d"
+        saved, detail = covered(trace, CUDA, "text", widths, original_order=legacy)
+        assert saved == a["state"] and json.loads(json.dumps(detail)) == a["reasons"]
+        state, reasons = covered(trace, CUDA, "text", widths)
+        if state != saved:
+            assert legacy and saved == "insufficient" and state == "keep_fp32"
+        key = "CPUExecutionProvider/MatMulInteger"
+        for width in widths:
+            t = trace["by_width"][str(width)]
+            counts = [t[f].get(key, 0) for f in ("assigned", "executed")]
+            print("INT8_CPU_PROJECTIONS", width, "assigned/executed", counts)
+        print("INT8_ASSIGNMENT_REVIEW", "recorded", saved, "current", state, reasons)
 
 
 if __name__ == "__main__":
