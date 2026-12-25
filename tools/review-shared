@@ -91,6 +91,10 @@ def verify(r):
     assert re.fullmatch(r"[0-9a-f]{40}", env["revision"])
     assert env["device"]["name"] in ("Tesla T4", "NVIDIA Tesla T4", "NVIDIA T4")
     assert env["device"]["type"] == "GPU" and env["device"]["memory_mib"] > 0
+    assert re.fullmatch(r"\d+(?:\.\d+)+", env["device"]["driver"])
+    assert env["packages"]["nvidia-cuda-runtime-cu12"].startswith("12.")
+    assert env["packages"]["nvidia-cudnn-cu12"].startswith("9.")
+    assert env["affinity"] >= 2 and env["packages"]["olive-ai"] == "0.13.0"
     assert env["providers"] == [CPU, CUDA] and env["packages"]["onnxruntime-gpu"] == "1.24.4"
     assert env["batch"] == env["concurrency"] == 1
     saved = read(PREVIEW, "text-graphs")
@@ -101,6 +105,8 @@ def verify(r):
     assert set(r["checks"]) == set(CODES)
     for c in CODES:
         check = r["checks"][c]
+        assert check["quality"] == "pass" and check["n"] == n
+        assert math.isfinite(check["max_abs"]) and check["max_abs"] >= 0
         assert correct(check["hits"], n) == check["correct"]
         assert (truth - check["correct"]) * 100 <= n
         assert math.isfinite(check["tolerance_ratio"]) and 0 <= check["tolerance_ratio"] <= 1
@@ -124,6 +130,10 @@ def controls(r):
                    lambda d: d["graphs"].update(rewrite=d["graphs"]["fp32"]),
                    lambda d: d["checks"]["D"]["by_width"]["16"]["executed"].update(
                        {"CPUExecutionProvider/MatMulInteger": 38}),
+                   lambda d: d["checks"]["B"].update(quality="logits"),
+                   lambda d: d["checks"]["A"].update(n=1),
+                   lambda d: d["checks"]["D"].update(max_abs=-1.0),
+                   lambda d: d["environment"]["device"].update(driver=""),
                    lambda d: d["summary"].update(control_abs_median_pct=-1)):
         altered = deepcopy(r)
         change(altered)
@@ -132,7 +142,7 @@ def controls(r):
         except (AssertionError, KeyError, ValueError, TypeError):
             continue
         raise AssertionError("altered evidence accepted")
-    print("SHARED_COUNTEREXAMPLES_PASS", 6)
+    print("SHARED_COUNTEREXAMPLES_PASS", 10)
 
 
 def self_test():

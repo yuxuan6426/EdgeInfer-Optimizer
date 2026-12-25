@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Export only the selections that survive an offline replay. Uses the standard library."""
+import argparse
+from contextlib import redirect_stdout
+from hashlib import sha256
+import json
+from pathlib import Path
+import runpy
+from statistics import median
+import sys
+
+if not __debug__:
+    raise SystemExit("Enable Python assertions before replaying evidence.")
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from review import pct
+
+review = runpy.run_path(str(ROOT / "tools/review-providers"))["review"]
+review_extra = runpy.run_path(str(ROOT / "tools/review-range"))["verify_nested"]
+
+
+def choose(path, require_gpu=False, expected=None):
+    raw = path.read_bytes()
+    digest = sha256(raw).hexdigest()
+    if expected is not None and expected != digest:
+        raise ValueError("expected record digest differs")
+    sidecar = path.with_suffix(".sha256")
+    if sidecar.exists() and sidecar.read_text().split() != [digest, path.name]:
+        raise ValueError("record does not match its checksum file")
+    record = json.loads(raw)
+    with redirect_stdout(sys.stderr):
+        winners = review(record, require_gpu)
+        review_extra(record)
+    env = record["environment"]
+    result = dict(revision=env["revision"], record_sha256=digest,
+                  checksum_supplied=expected is not None or sidecar.exists(),
+                  cpu=env["cpu"], device=env["device"], tasks={})
+    for task, winner in winners.items():
+        data = record["tasks"][task]
+        row = data["screen"]["candidates"][winner]
+        cfg = row["config"]
+        graph = data["graphs"][cfg["variant"]]
+        baseline = data["screen"]["baseline"]
+        hold = data["holdout"]["checked"]
+        assert row["status"] == hold[winner]["quality"] == "pass"
+        pairing = None
+        if winner != baseline:
+            final = data["selection"]["tested"][winner][-1]
+            assert final["decision"] == "recommend"
+            pairing = dict(count_per_round=final["count"],
+                           reference_p95_ms=[pct(r["a"]) / 1e6 for r in final["rounds"]],
+                           selected_p95_ms=[pct(r["b"]) / 1e6 for r in final["rounds"]],
+                           median_gain_pct=100 * median(final["gains"]))
+        result["tasks"][task] = dict(
+            id=winner, config=cfg, graph_bytes=graph["bytes"], graph_sha256=graph["sha256"],
+            reference_correct=hold[baseline]["correct"], correct=hold[winner]["correct"],
+            count=hold[winner]["n"], paired=pairing,
+            screening=dict(serial_qps=row["serial_qps"], process_peak_kib=row["timing"]["peak_rss_kib"],
+                           whole_device_snapshot=row.get("device_memory")))
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("record", type=Path, help="Paired-search JSON, with optional .sha256 sibling")
+    parser.add_argument("--sha256", help="Expected record digest from a trusted source")
+    parser.add_argument("--require-gpu", action="store_true",
+                        help="Require a CPU vs CUDA search. Each task may still keep CPU.")
+    args = parser.parse_args()
+    chosen = choose(args.record, args.require_gpu, args.sha256)
+    print(json.dumps(chosen, ensure_ascii=False, indent=2, allow_nan=False))

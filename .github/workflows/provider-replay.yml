@@ -7,6 +7,12 @@ on:
       - 'evidence/providers/**'
       - 'evidence/range/**'
       - 'tools/review-range'
+      - 'tools/check-release'
+      - 'examples/show-choice'
+      - 'examples/colab-t4.ipynb'
+      - 'README.md'
+      - 'CHANGELOG.md'
+      - 'docs/**'
       - 'tools/colab-shared'
       - 'tools/recheck-shared'
       - 'tools/review-shared'
@@ -113,3 +119,5 @@ jobs:
               diff -ru "results/providers/$stem" "$report"
             fi
           done
+      - name: Reconstruct published decisions and check the release links
+        run: timeout 90s python tools/check-release

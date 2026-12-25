@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Offline release smoke test. Run from a verified repository root with Python 3.11."""
+import csv
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import runpy
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+if not __debug__ or Path.cwd() != Path(__file__).resolve().parents[1]:
+    raise SystemExit("From the repository root run python tools/check-release with assertions enabled.")
+sys.path.insert(0, str(Path.cwd()))
+from review import verify
+
+CPU_RUNS = {"51718178283", "51719683471", "51727569530", "51727569593",
+            "51729482978", "51729483022"}
+PROVIDERS = {"openvino-01", "t4-01", "t4-02"}
+REPORT = {"summary.json", "report.html", "decisions.csv"}
+
+
+def hashes(index, required):
+    seen = set()
+    for row in index.read_text(encoding="utf-8").splitlines():
+        digest, name = row.split("  ", 1)
+        assert name in required and name not in seen, (index, name)
+        file = index.parent / name
+        assert not file.is_symlink() and sha256(file.read_bytes()).hexdigest() == digest, file
+        seen.add(name)
+    assert seen == required, (index, required - seen)
+
+
+def check_links():
+    total = 0
+    for md in [*Path(".").glob("*.md"), *Path("docs").rglob("*.md")]:
+        for link in re.findall(r"\]\(([^)\s]+)\)", md.read_text(encoding="utf-8")):
+            if link.startswith(("https://", "http://", "#")):
+                continue
+            path = (md.parent / link.split("#")[0].split("?")[0]).resolve()
+            assert path.is_relative_to(Path.cwd()) and path.exists(), (md, link)
+            total += 1
+    print("LOCAL_LINK_TARGETS", total)
+
+
+def check_cpu():
+    validate = runpy.run_path("tools/check_reports")["validate"]
+    files = {"manifest.json", "environment.json", "audit.json", "replay.json"}
+    files.update(f"{t}-{k}.json" for t in ("image", "text")
+                 for k in ("graphs", "screen", "selection", "holdout"))
+    for run in sorted(CPU_RUNS):
+        folder = Path("results") / ("cpu-" + run)
+        hashes(folder / "SOURCE.SHA256", files)
+        hashes(folder / "SHA256SUMS", files | REPORT)
+        winners = verify(folder)
+        validate(folder)
+        print("CPU_RELEASE_PASS", run, winners["image"], winners["text"])
+    runpy.run_path("examples/offline-fp32")["check_receipt"]()
+
+
+def check_pair(stem, out):
+    record = Path("evidence/providers") / (stem + ".json")
+    folder = Path("results/providers") / stem
+    hashes(record.with_suffix(".sha256"), {record.name})
+    hashes(folder / "SHA256SUMS", REPORT)
+    digest = sha256(record.read_bytes()).hexdigest()
+    command = [sys.executable, "examples/show-choice", str(record)]
+    if stem.startswith("t4-"):
+        command.append("--require-gpu")
+    checked = json.loads(subprocess.check_output(command + ["--sha256", digest], timeout=30))
+    assert checked["record_sha256"] == digest and checked["checksum_supplied"]
+    bad = subprocess.run(command + ["--sha256", "0" * 64], capture_output=True, timeout=30)
+    assert bad.returncode and not bad.stdout and b"expected record digest differs" in bad.stderr
+    rendered = out / stem
+    runpy.run_path("tools/report-providers")["generate"](record, rendered)
+    for name in REPORT | {"SHA256SUMS"}:
+        assert (folder / name).read_bytes() == (rendered / name).read_bytes(), (stem, name)
+    with (folder / "decisions.csv").open(encoding="utf-8", newline="") as rows:
+        chosen = [r for r in csv.DictReader(rows) if r["selected"] == "1"]
+    assert len(chosen) == len(checked["tasks"]) == 2
+    for task, info in checked["tasks"].items():
+        match, = (r for r in chosen if r["task"] == task)
+        assert match["name"] == info["id"] and match["provider"] == info["config"]["provider"]
+        assert int(match["holdout_correct"]) == info["correct"]
+        assert int(match["model_bytes"]) == info["graph_bytes"]
+        assert bool(match["median_gain_pct"]) == (info["paired"] is not None)
+    print("PAIRED_RELEASE_PASS", stem, *(v["id"] for v in checked["tasks"].values()))
+
+
+def main():
+    check_links()
+    check_cpu()
+    with TemporaryDirectory() as temp:
+        for stem in sorted(PROVIDERS):
+            check_pair(stem, Path(temp))
+    check_range = runpy.run_path("tools/review-range")["verify"]
+    for stem in ("arm-01", "arm-02", "x86-01", "x86-02"):
+        path = Path("evidence/range") / (stem + ".json")
+        hashes(path.with_suffix(".sha256"), {path.name})
+        check_range(json.loads(path.read_bytes()))
+    shared = runpy.run_path("tools/review-shared")
+    shared["self_test"]()
+    for path in sorted(Path("evidence/shared").glob("*.json")):
+        hashes(path.with_suffix(".sha256"), {path.name})
+        summary = shared["verify"](json.loads(path.read_bytes()))
+        print("SHARED_RELEASE_PASS", path.stem, "separated", summary["separated"])
+    print("RELEASE_CHECK_PASS", len(CPU_RUNS), "CPU runs and", len(PROVIDERS), "paired searches")
+
+
+if __name__ == "__main__":
+    main()
