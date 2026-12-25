@@ -33,7 +33,17 @@ def validate(folder):
     assert len(rows) == 24 and sum(int(r["selected"]) for r in rows) == 2
     report = json.loads((folder / "summary.json").read_text())
     assert report["environment"]["run"] == folder.name.removeprefix("cpu-")
+    example = json.loads(Path("examples/cpu.json").read_text())
     for task, result in report["tasks"].items():
+        if report["environment"]["run"] in example["runs"]:
+            selected = example[task]
+            assert result["winner"] == selected["id"]
+            graphs = json.loads((folder / f"{task}-graphs.json").read_text())
+            assert graphs[selected["config"]["variant"]]["sha256"] == selected["sha256"]
+            screen = json.loads((folder / f"{task}-screen.json").read_text())
+            row = screen["candidates"][selected["id"]]
+            assert row["config"] == selected["config"]
+            assert row["timing"]["registered"] == [example["provider"]]
         assert result["winner"] in html
         assert result["winner"] == next(r["config"] for r in rows
                                         if r["task"] == task and r["selected"] == "1")
@@ -52,4 +62,5 @@ def describe(folder):
 if __name__ == "__main__":
     path = Path(sys.argv[1])
     validate(path)
-    describe(path)
+    if '--emit' in sys.argv:
+        describe(path)

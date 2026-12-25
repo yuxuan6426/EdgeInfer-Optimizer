@@ -1,0 +1,14 @@
+{
+  "runs": ["51718178283", "51719683471"],
+  "provider": "CPUExecutionProvider",
+  "image": {
+    "id": "fp32-t1-g99",
+    "config": {"variant": "fp32", "threads": 1, "level": 99},
+    "sha256": "5c688690f8bacf667d4c2074af5ad0646ca328d7ab03eccf944a65b320171bdd"
+  },
+  "text": {
+    "id": "int8-t2-g99",
+    "config": {"variant": "int8", "threads": 2, "level": 99},
+    "sha256": "7a24c16902c26b9f8b71aeade5eff42a2e443e686436549b4cd2f399dcc008bd"
+  }
+}

@@ -6,6 +6,9 @@ on:
       - 'results/**'
       - '.github/workflows/replay.yml'
       - 'tools/check_reports'
+      - 'examples/cpu.json'
+      - 'review.py'
+      - 'report.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,7 +32,7 @@ jobs:
           set -eu
           for run in results/cpu-*; do
             (cd "$run"; sha256sum -c SOURCE.SHA256)
-            if [ -f "$run/SHA256SUMS" ]; then (cd "$run"; sha256sum -c SHA256SUMS); fi
+            (cd "$run"; sha256sum -c SHA256SUMS)
             timeout 30s python report.py "$run"
             timeout 30s python tools/check_reports "$run"
           done
