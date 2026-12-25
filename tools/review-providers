@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Read only the public record. Reconstruct the grid, filtering, controls and final choice."""
+import argparse
+from hashlib import sha256
+import json
+from math import isclose, isfinite
+from pathlib import Path
+import re
+from statistics import median
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from provider_evidence import CPU, CUDA, OV, covered
+from review import compare, correct, passes, pct, read
+
+BASE = "fp32-t1-g99"
+NAMES = ("fp32", "rewrite", "int8")
+ROOT = Path(__file__).resolve().parents[1]
+TOL = {"image": dict(atol=1e-5, rtol=1e-4), "text": dict(atol=1e-4, rtol=1e-4)}
+
+
+def check_quality(row, variant, size, original):
+    n = correct(row["hits"], size)
+    assert row["n"] == size and row["correct"] == n
+    assert isfinite(row["max_abs"]) and row["max_abs"] >= 0
+    ratio = row["tolerance_ratio"]
+    state = "pass" if 100 * (original - n) <= size else "keep_fp32"
+    if variant == "int8":
+        assert ratio is None
+    else:
+        assert isfinite(ratio) and ratio >= 0
+        if ratio > 1:
+            state = "logits"
+    assert row["quality"] == state
+    return state
+
+
+def check_trials(choice, finalists):
+    tested = choice["tested"]
+    assert set(tested) == set(finalists)
+    sizes = {trial["count"] for name in finalists for trial in tested[name]}
+    assert sizes in ({200}, {200, 400})
+    assert set(choice["controls"]) == {str(n) for n in sizes}
+    noise = {n: abs(median(compare(choice["controls"][str(n)], n)[0])) for n in sizes}
+    confirmed = {}
+    for name in finalists:
+        attempts = tested[name]
+        assert len(attempts) in (1, 2)
+        for pos, trial in enumerate(attempts):
+            n = 200 * (pos + 1)
+            assert trial["count"] == n
+            scores, ranks, ab, ba = compare(trial["rounds"], n)
+            assert len(trial["gains"]) == 3
+            assert all(isclose(x, y, abs_tol=1e-12) for x, y in zip(trial["gains"], scores))
+            for r, aa in zip(trial["rounds"], choice["controls"][str(n)]):
+                assert r["order"] == aa["order"]
+            if passes(scores) != passes(ranks):
+                verdict = "insufficient", "percentile-conflict"
+            elif not passes(scores):
+                verdict = "keep_fp32", "p95"
+            elif noise[n] >= median(scores):
+                verdict = "insufficient", "control-drift"
+            elif min(median(ab), median(ba)) <= 0:
+                verdict = "insufficient", "order-reversal"
+            else:
+                verdict = "recommend", "stable-p95"
+            assert verdict == (trial["decision"], trial["reason"])
+            if pos == 0:
+                assert (len(attempts) == 2) == (verdict[0] == "insufficient")
+            if verdict[0] == "recommend":
+                confirmed[name] = median(scores)
+    winner = max(confirmed, key=confirmed.get, default=BASE)
+    assert choice["frozen"] == winner
+    return winner, confirmed
+
+
+def check_model(task, data, splits, manifest, ep):
+    g = data["graphs"]
+    assert g["fp32"]["sha256"] == manifest["files"][task + ".onnx"]["sha256"]
+    assert g["fp32"]["ops"] != g["rewrite"]["ops"]
+    quant = "QuantizeLinear" if task == "image" else "MatMulInteger"
+    assert g["int8"]["ops"][quant] > 0
+    for v in NAMES:
+        assert re.fullmatch(r"[a-f0-9]{64}", g[v]["sha256"])
+        assert sum(g[v]["ops"].values()) == g[v]["nodes"] and g[v]["bytes"] > 0
+    s = data["screen"]
+    assert s["baseline"] == BASE and s["tolerance"] == TOL[task]
+    options = s["alternate_options"]
+    if ep == CUDA:
+        assert options == {"device_id": "0", "use_tf32": "0", "cudnn_conv_algo_search": "HEURISTIC",
+                           "do_copy_in_default_stream": "1"}
+    else:
+        assert options["device_type"] == "CPU"
+        assert json.loads(options["load_config"])["CPU"]["INFERENCE_PRECISION_HINT"] == "f32"
+    candidates = s["candidates"]
+    expected = {f"{prefix}{v}-t{t}-g99": dict(variant=v, threads=t, level=99,
+                                             provider=p, per_shape=True)
+                for prefix, p in [("", CPU), ("alt-", ep)] for v in NAMES for t in (1, 2)}
+    assert set(candidates) == set(expected)
+    size = splits["search"]["count"]
+    original = correct(candidates[BASE]["hits"], size)
+    scores = {}
+    for name, cfg in expected.items():
+        row = candidates[name]
+        assert row["config"] == cfg
+        if row["status"] == "failed":
+            assert cfg["provider"] == ep and re.fullmatch(r"[A-Za-z0-9_]+", row["reason"])
+            assert set(row) == {"config", "status", "reason"}
+            continue
+        quality = check_quality(row, cfg["variant"], size, original)
+        if quality != "pass":
+            assert row["status"] == "rejected" and row["reason"] == quality
+            assert "timing" not in row
+            continue
+        t = row["timing"]
+        assert len(t["raw_ns"]) == 80
+        assert t["peak_rss_kib"] > 0 and t["create_ns"] > 0 and t["cold_ns"] > 0
+        widths = splits["search"]["widths"]
+        assert t["shapes"] == len(widths)
+        status, proof = covered(t, cfg["provider"], task, widths)
+        assert status == row["status"] and json.loads(json.dumps(proof)) == row["proof"]
+        q = pct(t["raw_ns"])
+        assert isclose(q, row["p95_ns"])
+        assert isclose(80e9 / sum(t["raw_ns"]), row["serial_qps"])
+        assert abs(row["olive"]["p95_ms"] - q / 1e6) <= .0000051
+        assert abs(row["olive"]["mean_ms"] - sum(t["raw_ns"]) / 80e6) <= .0000051
+        if status == "pass":
+            scores[name] = q
+    assert BASE in scores
+    ranking = sorted(scores, key=lambda k: (scores[k], k))
+    assert ranking == s["ranking"]
+    groups = [[k for k in ranking if expected[k]["provider"] == p and k != BASE][:3]
+              for p in (CPU, ep)]
+    assert all(groups), "at least one eligible non-baseline comparison per provider"
+    finalists = [k for k in ranking if any(k in group for group in groups)]
+    assert finalists == s["finalists"]
+    selection = data["selection"]
+    winner, accepted = check_trials(selection, finalists)
+    diagnostics = [max((k for k in group if k in accepted), key=accepted.get, default=group[0])
+                   for group in groups]
+    names = list(dict.fromkeys([f"{v}-t1-g99" for v in NAMES] + [winner] + diagnostics))
+    assert selection["inspect"] == names
+    checked = data["holdout"]["checked"]
+    assert set(checked) == set(names)
+    size = splits["holdout"]["count"]
+    truth = correct(checked[BASE]["hits"], size)
+    for name in names:
+        check_quality(checked[name], expected[name]["variant"], size, truth)
+    final = winner if checked[winner]["quality"] == "pass" else BASE
+    assert final == data["holdout"]["winner"]
+    print("REVIEW", task, "eligible", len(scores), "paired", len(finalists),
+          "frozen", winner, "final", final, "reference", truth, "correct", checked[final]["correct"],
+          "of", size, "median_pct", round(accepted.get(final, 0) * 100, 3))
+    return final
+
+
+def review(record, require_gpu=False):
+    assert record["schema"] == 1 and set(record["tasks"]) == {"image", "text"}
+    env = record["environment"]
+    assert env["affinity"] > 0 and env["batch"] == env["concurrency"] == 1
+    assert re.fullmatch("[0-9a-f]{40}", env["revision"])
+    cpu, ep = env["providers"]
+    assert cpu == CPU and ep in (OV, CUDA)
+    if require_gpu and ep != CUDA:
+        raise ValueError("GPU records require the CUDA provider")
+    if ep == CUDA:
+        assert env["device"]["type"] == "GPU" and env["device"]["memory_mib"] > 0
+        assert env["packages"]["onnxruntime-gpu"] == "1.24.4"
+    else:
+        assert env["device"] == {"type": "CPU", "name": env["cpu"]}
+        assert env["packages"]["onnxruntime-openvino"] == "1.24.1"
+    manifest = record["manifest"]
+    fixed = read(ROOT / "results/cpu-51718178283", "manifest")
+    for field in ("seed", "files"):
+        assert manifest[field] == fixed[field]
+    result = {}
+    for task in ("image", "text"):
+        splits = manifest["splits"][task]
+        for split in ("cal", "search", "holdout"):
+            assert splits[split] == fixed["splits"][task][split]
+        result[task] = check_model(task, record["tasks"][task], splits, manifest, ep)
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("record", type=Path, nargs="?", default=Path("out/providers.json"))
+    parser.add_argument("--require-gpu", action="store_true")
+    args = parser.parse_args()
+    payload = args.record.read_bytes()
+    record = json.loads(payload)
+    print("VERIFIED", record["environment"]["providers"], review(record, args.require_gpu),
+          "sha256", sha256(payload).hexdigest())

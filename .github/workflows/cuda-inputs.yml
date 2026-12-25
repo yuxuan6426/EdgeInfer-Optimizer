@@ -5,6 +5,12 @@ on:
     paths:
       - 'tools/cloud-l4'
       - 'environments/cuda12.lock'
+      - 'tools/colab-env'
+      - 'tools/colab-task'
+      - 'tools/install-providers'
+      - 'tools/paired-search'
+      - 'tools/review-providers'
+      - 'examples/colab-t4.ipynb'
       - '.github/workflows/cuda-inputs.yml'
   workflow_dispatch:
 permissions:
@@ -13,7 +19,7 @@ jobs:
   dependencies:
     if: github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -41,3 +47,31 @@ jobs:
           timeout 170s python -m pip install --only-binary=:all: --dry-run --no-cache-dir --ignore-installed \
             --disable-pip-version-check -c requirements-cpu.lock -r environments/cuda12.lock
           echo CUDA_METADATA_ONLY_PASS
+      - name: Rehearse the isolated Colab environment and inspect the notebook without a GPU
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tool in tools/colab-env tools/colab-task tools/install-providers tools/paired-search; do bash -n "$tool"; done
+          python -m py_compile tools/compare-providers tools/review-providers
+          if [[ -f examples/colab-t4.ipynb ]]; then
+            python - <<'PY'
+          import json
+          book = json.load(open("examples/colab-t4.ipynb"))
+          cells = [c for c in book["cells"] if c["cell_type"] == "code"]
+          assert len(cells) == 1 and not cells[0]["outputs"]
+          body = "".join(cells[0]["source"])
+          compile(body, "notebook", "exec")
+          assert "runtime.unassign()" in body and "finally:" in body
+          assert "drive.mount" not in body and "get_userdata" not in body
+          print("NOTEBOOK_SYNTAX_AND_RELEASE_PASS")
+          PY
+          fi
+          timeout -k 5s 150s bash tools/colab-env
+          source .venv/bin/activate
+          python --version
+          timeout -k 5s 120s python -m pip install --no-deps --only-binary=:all: -q \
+            --index-url https://download.pytorch.org/whl/cpu torch==2.8.0+cpu
+          grep -v '^onnxruntime==' requirements.txt > "$RUNNER_TEMP/shared.txt"
+          timeout -k 5s 170s python -m pip install --only-binary=:all: --dry-run --no-cache-dir \
+            -c requirements-cpu.lock -r "$RUNNER_TEMP/shared.txt" -r environments/cuda12.lock
+          echo JOINT_DEPENDENCY_PREFLIGHT_PASS

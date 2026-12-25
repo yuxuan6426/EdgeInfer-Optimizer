@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Isolate the scientific stack from preinstalled Jupyter packages.
+# Run once from a fresh, disposable checkout. Only write to this checkout.
+set -euo pipefail
+[[ ! -e .venv && ! -e .bootstrap ]] || exit 2
+unset PYTHONPATH PYTHONHOME VIRTUAL_ENV
+export PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
+export UV_CACHE_DIR="$PWD/.bootstrap/cache" UV_PYTHON_INSTALL_DIR="$PWD/.bootstrap/python"
+export UV_NO_CONFIG=true UV_PYTHON_PREFERENCE=only-managed
+python -m pip install --no-deps --only-binary=:all: --index-url https://pypi.org/simple \
+  --quiet --target "$PWD/.bootstrap" uv==0.10.0
+.bootstrap/bin/uv venv --python 3.11.14 --managed-python .venv
+.venv/bin/python -m ensurepip --upgrade
+.venv/bin/python -c 'import sys; print("ISOLATED", sys.version); assert sys.version_info[:3] == (3, 11, 14)'
