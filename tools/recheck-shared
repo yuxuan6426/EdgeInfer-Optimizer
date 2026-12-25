@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Recheck FP32 CUDA alternatives against shared CPU samples. No holdout evaluation."""
+import gc
+import json
+from pathlib import Path
+import re
+import runpy
+import sys
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from models import inspect_graph, rewrite
+from provider_evidence import CPU, CUDA
+from sources import OUT, fetch, feed, fingerprint, rows
+from screen import predict
+from worker import BASE, forward, model_path, session, trace_operations
+
+proof = runpy.run_path(str(ROOT / "tools/review-shared"))
+paired = runpy.run_path(str(ROOT / "tools/compare-providers"))
+CODES, NAMES = proof["CODES"], proof["NAMES"]
+GPU = proof["CUDA_CODES"]
+WARM = proof["WARM"]
+
+
+def restore():
+    for name in ("work", "out"):
+        Path(name).mkdir(exist_ok=True)
+    for name in ("text.onnx", "vocab.txt", "config.json", "sst2.parquet"):
+        fetch(name)
+        print("SHARED_INPUT", name, flush=True)
+    fp = model_path("text", "fp32")
+    dest = model_path("text", "rewrite")
+    if dest.exists():
+        raise FileExistsError("Use a new remote workspace for this experiment")
+    before = inspect_graph(fp)
+    after = rewrite(fp, dest, before)
+    graphs = dict(fp32=before["sha256"], rewrite=after["sha256"])
+    configs = {}
+    for stem in ("t4-01", "t4-02"):
+        source = ROOT / "evidence/providers" / (stem + ".json")
+        original = json.loads(source.read_text())["tasks"]["text"]
+        assert {k: original["graphs"][k]["sha256"] for k in graphs} == graphs
+        for c, key in NAMES.items():
+            candidate = original["screen"]["candidates"][key]
+            assert candidate["status"] == "pass"
+            cfg = candidate["config"]
+            assert cfg["provider"] == (CUDA if c in GPU else CPU)
+            assert cfg["variant"] in graphs
+            assert configs.setdefault(c, cfg) == cfg
+    return graphs, configs
+
+
+def check(cfg, samples, reference, expected):
+    # Reuse the same output checks, then independently profile one sample per width.
+    row = paired["check_outputs"]("text", cfg, samples, reference, expected)
+    if row["quality"] != "pass":
+        raise RuntimeError("search quality changed")
+    sess = session("text", cfg)
+    buckets = {}
+    for _, tensors, _ in samples:
+        w = str(tensors[0].shape[-1])
+        if w not in buckets:
+            buckets[w] = feed("text", sess, tensors)
+    del sess
+    row["by_width"] = {w: trace_operations("text", cfg, [inp]) for w, inp in buckets.items()}
+    status, _ = proof["covered"](row, cfg["provider"], "text", proof["SPLIT"]["widths"])
+    if status != "pass":
+        raise RuntimeError("missing provider coverage")
+    return row
+
+
+def block(seed, configs, data):
+    row = proof["plan"](seed)
+    proof["audit_order"](row)
+    sessions = {c: session("text", configs[c]) for c in CODES}
+    inputs = [feed("text", sessions["A"], data[i][1]) for i in row["ids"]]
+    for x in inputs[:WARM]:
+        for c in CODES:
+            sessions[c].run(None, x)
+    times = row["ns"] = {c: [] for c in CODES}
+    for x, order in zip(inputs[WARM:], row["order"]):
+        for c in order:
+            elapsed, y = forward(sessions[c], x)
+            if y.shape != (1, 2) or not np.isfinite(y).all():
+                raise ValueError("invalid output")
+            times[c].append(elapsed)
+    print("SHARED_ROUND", seed,
+          {c: round(float(np.percentile(v, 95, method="linear")) / 1e6, 6)
+           for c, v in times.items()}, flush=True)
+    return row
+
+
+def main():
+    env = paired["environment"](CUDA)
+    assert env["device"]["name"] in ("Tesla T4", "NVIDIA Tesla T4", "NVIDIA T4")
+    print("SHARED_HOST", env["cpu"], env["device"]["name"], flush=True)
+    graphs, configs = restore()
+    data = rows("text")["search"]
+    assert fingerprint(data) == proof["SPLIT"]["sha256"]
+    logits, hits, _ = predict("text", BASE, data)
+    checks = {}
+    for c in CODES:
+        row = checks[c] = check(configs[c], data, logits, hits)
+        print("SHARED_CHECK", c, NAMES[c], row["correct"], row["quality"], flush=True)
+        gc.collect()
+    measurements = [block(seed, configs, data) for seed in proof["SEEDS"]]
+    assert env == paired["environment"](CUDA)
+    report = dict(schema="shared-reference-v1", environment=env, search=proof["SPLIT"],
+                  graphs=graphs, names=NAMES, warmup=WARM, checks=checks, rounds=measurements,
+                  summary=proof["summarize"](measurements))
+    proof["verify"](report)
+    body = json.dumps(report, allow_nan=False, separators=(",", ":"))
+    if re.search(r"(?i)authorization|/home/|/data/|/content/|secret|bearer |https?://|\S@\S|[?]token", body):
+        raise ValueError("unknown metadata")
+    (OUT / "shared.json").write_text(body + "\n")
+    print("SHARED_DONE", report["summary"]["separated"], flush=True)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("use assertions")
+    main()

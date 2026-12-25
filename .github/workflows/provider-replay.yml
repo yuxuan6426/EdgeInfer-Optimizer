@@ -7,6 +7,11 @@ on:
       - 'evidence/providers/**'
       - 'evidence/range/**'
       - 'tools/review-range'
+      - 'tools/colab-shared'
+      - 'tools/recheck-shared'
+      - 'tools/review-shared'
+      - 'evidence/shared/**'
+      - 'examples/colab-shared.ipynb'
       - 'tools/review-providers'
       - 'tools/test-provider-replay'
       - 'tools/test-provider'
@@ -41,6 +46,19 @@ jobs:
           LC_ALL=C lscpu | grep -E '^(Architecture:|Model name:|Vendor ID:)' || true
       - name: Reject incomplete, mixed and misleading provider evidence
         run: python tools/test-provider
+      - name: Test balanced timing plans and audit any recorded shared comparisons
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n tools/colab-shared
+          python -m py_compile tools/recheck-shared tools/review-shared
+          python tools/review-shared
+          shopt -s nullglob
+          for f in evidence/shared/*.json; do
+            stem=$(basename "$f" .json)
+            (cd evidence/shared && sha256sum -c "$stem.sha256")
+            python tools/review-shared "$f"
+          done
       - name: Verify paired raw records and reject evidence mutations
         shell: bash
         run: |

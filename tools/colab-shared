@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Run only on the requested managed T4. No mounts, cloud login or credentials.
+set -euo pipefail
+[[ "${EDGEINFER_REVISION:-}" =~ ^[0-9a-f]{40}$ ]] || exit 2
+device=$(nvidia-smi --query-gpu=name --format=csv,noheader)
+case "$device" in
+  "Tesla T4"|"NVIDIA T4"|"NVIDIA Tesla T4") ;;
+  *) echo "Expected one T4. Stopping before installation."; exit 2;;
+esac
+echo "T4_SOURCE $EDGEINFER_REVISION"
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
+unset PYTHONPATH PYTHONHOME VIRTUAL_ENV GITHUB_ACTIONS GITHUB_RUN_ID
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONNOUSERSITE=1
+export HF_HUB_DISABLE_TELEMETRY=1 OLIVE_DISABLE_TELEMETRY=1
+timeout -k 5s 160s bash tools/colab-env
+source .venv/bin/activate
+timeout -k 5s 570s bash tools/install-providers CUDAExecutionProvider
+export OMP_WAIT_POLICY=PASSIVE TOKENIZERS_PARALLELISM=false PYTHONHASHSEED=6426 PYTHONUNBUFFERED=1
+libs=$(python - <<'PY'
+from pathlib import Path
+import sysconfig
+print(":".join(str(p) for p in sorted((Path(sysconfig.get_path("purelib"))/"nvidia").glob("*/lib"))))
+PY
+)
+export LD_LIBRARY_PATH="$libs:${LD_LIBRARY_PATH:-/usr/local/nvidia/lib64}"
+timeout -k 10s 790s python tools/recheck-shared
+timeout 35s python tools/review-shared out/shared.json

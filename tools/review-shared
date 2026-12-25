@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Audit a single, balanced six-session timing block. No inference dependencies."""
+import argparse
+from collections import Counter
+from copy import deepcopy
+from itertools import combinations
+import json
+import math
+from pathlib import Path
+import random
+import re
+from statistics import median
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from review import correct, passes, pct, read
+from provider_evidence import CPU, CUDA, covered
+
+CODES = "AXBCDE"
+CUDA_CODES = "BCDE"
+SEEDS = (26426, 26427, 26428)
+N, WARM = 240, 20
+PREVIEW = ROOT / "results/cpu-51718178283"
+SPLIT = read(PREVIEW, "manifest")["splits"]["text"]["search"]
+NAMES = dict(A="fp32-t1-g99", X="fp32-t1-g99", B="alt-fp32-t1-g99",
+             C="alt-fp32-t2-g99", D="alt-rewrite-t1-g99", E="alt-rewrite-t2-g99")
+
+
+def plan(seed):
+    rng = random.Random(seed)
+    ids = rng.sample(range(SPLIT["count"]), N + WARM)
+    order = []
+    for _ in range(20):
+        start = "".join(rng.sample(CODES, len(CODES)))
+        for j in range(6):
+            rotated = start[j:] + start[:j]
+            order.extend((rotated, rotated[::-1]))
+    rng.shuffle(order)
+    return dict(seed=seed, ids=ids, order=order)
+
+
+def audit_order(row):
+    declared = plan(row["seed"])
+    assert all(row[key] == value for key, value in declared.items())
+    assert len(row["ids"]) == len(set(row["ids"])) == N + WARM
+    assert len(row["order"]) == N
+    assert all(Counter(word) == Counter(CODES) for word in row["order"])
+    for pos in range(6):
+        assert Counter(word[pos] for word in row["order"]) == {c: 40 for c in CODES}
+    for a, b in combinations(CODES, 2):
+        assert sum(word.index(a) < word.index(b) for word in row["order"]) == 120
+
+
+def pair(rows, a, b):
+    # Positive means b reduced P95 relative to a. Also check the two order strata.
+    out = {k: [] for k in ("linear", "rank", "a_first", "b_first")}
+    for row in rows:
+        indices = [word.index(a) < word.index(b) for word in row["order"]]
+        for name, forward in (("linear", None), ("rank", None), ("a_first", True), ("b_first", False)):
+            def measure(c):
+                times = [n for n, flag in zip(row["ns"][c], indices) if forward is None or flag == forward]
+                return sorted(times)[len(times)*95//100] if name == "rank" else pct(times)
+            out[name].append(1 - measure(b) / measure(a))
+    return out
+
+
+def summarize(rows):
+    ms = {k: [round(pct(r["ns"][k]) / 1e6, 6) for r in rows] for k in CODES}
+    noise = abs(median(pair(rows, "A", "X")["linear"]))
+    def result(a, b):
+        delta = pair(rows, a, b)
+        g = median(delta["linear"])
+        clear = (passes(delta["linear"]) and passes(delta["rank"]) and g > noise
+                 and min(median(delta[k]) for k in ("a_first", "b_first")) > 0)
+        return dict(median_gain_pct=round(100*g, 4), clears=clear,
+                    round_gains_pct=[round(100*v, 4) for v in delta["linear"]])
+    cpu = {k: result("A", k) for k in CUDA_CODES}
+    contrast = {a + "_to_" + b: result(a, b) for a in CUDA_CODES for b in CUDA_CODES if a != b}
+    clear = [b for b in CUDA_CODES if cpu[b]["clears"] and
+             all(contrast[a + "_to_" + b]["clears"] for a in CUDA_CODES if a != b)]
+    assert len(clear) <= 1
+    return dict(p95_ms=ms, control_abs_median_pct=round(100*noise, 4), vs_cpu=cpu,
+                cuda_vs_cuda=contrast, separated=clear)
+
+
+def verify(r):
+    assert r["schema"] == "shared-reference-v1" and r["names"] == NAMES
+    assert r["search"] == SPLIT and r["warmup"] == WARM
+    env = r["environment"]
+    assert re.fullmatch(r"[0-9a-f]{40}", env["revision"])
+    assert env["device"]["name"] in ("Tesla T4", "NVIDIA Tesla T4", "NVIDIA T4")
+    assert env["device"]["type"] == "GPU" and env["device"]["memory_mib"] > 0
+    assert env["providers"] == [CPU, CUDA] and env["packages"]["onnxruntime-gpu"] == "1.24.4"
+    assert env["batch"] == env["concurrency"] == 1
+    saved = read(PREVIEW, "text-graphs")
+    assert r["graphs"] == {k: saved[k]["sha256"] for k in ("fp32", "rewrite")}
+    ref = r["checks"]["A"]
+    n = SPLIT["count"]
+    truth = correct(ref["hits"], n)
+    assert set(r["checks"]) == set(CODES)
+    for c in CODES:
+        check = r["checks"][c]
+        assert correct(check["hits"], n) == check["correct"]
+        assert (truth - check["correct"]) * 100 <= n
+        assert math.isfinite(check["tolerance_ratio"]) and 0 <= check["tolerance_ratio"] <= 1
+        ep = CUDA if c in CUDA_CODES else CPU
+        assert covered(check, ep, "text", SPLIT["widths"])[0] == "pass"
+    rows = r["rounds"]
+    assert tuple(row["seed"] for row in rows) == SEEDS
+    for row in rows:
+        audit_order(row)
+        assert set(row["ns"]) == set(CODES)
+        for values in row["ns"].values():
+            assert len(values) == N and all(type(t) is int and t > 0 for t in values)
+    assert r["summary"] == summarize(rows)
+    return r["summary"]
+
+
+def controls(r):
+    for change in (lambda d: d["rounds"][0]["ns"]["B"].pop(),
+                   lambda d: d["rounds"][1]["order"].reverse(),
+                   lambda d: d["checks"]["C"]["by_width"].pop("32"),
+                   lambda d: d["graphs"].update(rewrite=d["graphs"]["fp32"]),
+                   lambda d: d["checks"]["D"]["by_width"]["16"]["executed"].update(
+                       {"CPUExecutionProvider/MatMulInteger": 38}),
+                   lambda d: d["summary"].update(control_abs_median_pct=-1)):
+        altered = deepcopy(r)
+        change(altered)
+        try:
+            verify(altered)
+        except (AssertionError, KeyError, ValueError, TypeError):
+            continue
+        raise AssertionError("altered evidence accepted")
+    print("SHARED_COUNTEREXAMPLES_PASS", 6)
+
+
+def self_test():
+    rows = [plan(s) for s in SEEDS]
+    for row in rows:
+        audit_order(row)
+        row["ns"] = {c: [100 if c in "AX" else 50] * N for c in CODES}
+    tied = summarize(rows)
+    assert not tied["separated"] and all(x["clears"] for x in tied["vs_cpu"].values())
+    for row in rows:
+        row["ns"]["D"] = [45] * N
+    assert summarize(rows)["separated"] == ["D"]
+    for row in rows:
+        row["ns"]["X"] = [70] * N
+    assert not summarize(rows)["separated"]
+    print("SHARED_SCHEDULE_PASS", len(rows), N, len(CODES))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("record", type=Path, nargs="?")
+    args = parser.parse_args()
+    self_test()
+    if args.record:
+        raw = json.loads(args.record.read_text())
+        outcome = verify(raw)
+        controls(raw)
+        print("SHARED_REVIEW", json.dumps(outcome, separators=(",", ":")))
