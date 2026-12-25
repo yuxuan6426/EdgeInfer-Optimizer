@@ -4,6 +4,12 @@
 
 [运行记录](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/workflows/cpu.yml) · [版本记录](../CHANGELOG.md) · [逐次提交与算力](compute.md) · [实验约定](protocol.md) · [数据与许可](../THIRD_PARTY.md) · [48 个预设样例](decisions.csv)
 
+## 同一台 CPU 上切换执行后端
+
+在 EPYC 9V45 上，ORT CPU 和 OpenVINO CPU 各测了 12 种图像与文本配置。文本任务中，ORT CPU 双线程 INT8 相对原始单线程 FP32 将 P95 降低 76.39%，留出集答对 395/437。OpenVINO CPU 的双线程改写图将 P95 降低 51.84%，答对 397/437。图像任务保留原始 FP32。两种后端均在 CPU 上执行。
+
+[同机实验约定](providers.md) · [离线报告](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/main/results/providers/openvino-01/report.html?raw=1) · [候选与淘汰原因](../results/providers/openvino-01/decisions.csv) · [独立复核](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51733300377)
+
 ## 新发现 · 相同的量化文件在 ARM 上触发回退
 
 [Neoverse-N2](../results/cpu-51727569530) 上的双线程 INT8 文本候选将 P95 降低 85.29%，最终留出集却只答对 392 / 437 条，原模型答对 397 条。准确率下降约 1.14 个百分点，按事先约定保留原始 FP32。[Xeon 6975P-C](../results/cpu-51727569593) 上的相同 INT8 文件答对 395 条，通过精度门槛。选择部署配置时需要在目标设备复测。[实测对照与报告](portability.md)

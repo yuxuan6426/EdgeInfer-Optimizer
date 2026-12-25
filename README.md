@@ -7,6 +7,12 @@
 
 [中文说明](docs/zh.md) · [Changes](CHANGELOG.md) · [Compute history](docs/compute.md) · [Protocol](docs/protocol.md) · [Inputs and licenses](THIRD_PARTY.md) · [Public-record example](examples/replay.json)
 
+## Same-host provider search
+
+[Compare ORT CPU with OpenVINO CPU](docs/providers.md) · [Offline report](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/main/results/providers/openvino-01/report.html?raw=1) · [All 24 configurations](results/providers/openvino-01/decisions.csv) · [Replay](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/workflows/provider-replay.yml)
+
+On one EPYC 9V45 worker the fastest confirmed dynamic INT8 sentiment configuration reduced P95 by 76.39%. The OpenVINO CPU FP32 rewrite reduced it by 51.84% and got two more held-out labels correct. Both comparisons use the same one-thread ORT CPU reference. For digits, the decision was to keep the original.
+
 ## Portability check · the same INT8 file crosses the accuracy limit
 
 **Do not assume the x64 choice transfers to ARM.** On [Neoverse-N2](results/cpu-51727569530) the two-thread INT8 sentiment candidate reduced P95 by 85.29% and lost 5 of 437 held-out labels on net. The 1.14 percentage point drop exceeded the one-point limit, so the decision was FP32. On [Xeon 6975P-C](results/cpu-51727569593) the same INT8 graph lost 2 on net and passed. Both jobs used the same commit. [Inspect the comparison](docs/portability.md).

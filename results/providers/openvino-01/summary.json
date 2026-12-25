@@ -1,0 +1,377 @@
+{
+  "environment": {
+    "revision": "8be1e9c6b38f52087a68af13acd8bf50e3c7239b",
+    "run": "51732353965",
+    "arch": "x86_64",
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "affinity": 4,
+    "python": "3.11.18",
+    "packages": {
+      "numpy": "1.26.4",
+      "onnx": "1.20.1",
+      "olive-ai": "0.13.0",
+      "torch": "2.8.0+cpu",
+      "pyarrow": "22.0.0",
+      "tokenizers": "0.22.2",
+      "transformers": "4.57.6",
+      "opentelemetry-sdk": "1.39.1",
+      "onnxruntime-openvino": "1.24.1"
+    },
+    "device": {
+      "type": "CPU",
+      "name": "AMD EPYC 9V45 96-Core Processor"
+    },
+    "providers": [
+      "CPUExecutionProvider",
+      "OpenVINOExecutionProvider"
+    ],
+    "batch": 1,
+    "concurrency": 1
+  },
+  "record_sha256": "82c0286e9f12c70254269dba3e432702d585ea4639754da137af57d86ac5cf7e",
+  "tasks": {
+    "image": {
+      "winner": "fp32-t1-g99",
+      "frozen": "fp32-t1-g99",
+      "paired": [
+        {
+          "name": "rewrite-t1-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            0.022526,
+            0.02415045,
+            0.022636
+          ],
+          "candidate_ms": [
+            0.022559,
+            0.0242285,
+            0.022365
+          ],
+          "gains_pct": [
+            -0.1464973808044038,
+            -0.32318238376511793,
+            1.1972079872769041
+          ],
+          "median_pct": -0.1464973808044038
+        },
+        {
+          "name": "alt-rewrite-t2-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            0.025726,
+            0.02416205,
+            0.024519
+          ],
+          "candidate_ms": [
+            0.02880145,
+            0.028584,
+            0.028887
+          ],
+          "gains_pct": [
+            -11.954637331882147,
+            -18.301220302085337,
+            -17.81475590358493
+          ],
+          "median_pct": -17.81475590358493
+        },
+        {
+          "name": "alt-fp32-t2-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            0.02540855,
+            0.02611705,
+            0.0245775
+          ],
+          "candidate_ms": [
+            0.02938105,
+            0.028593,
+            0.02880605
+          ],
+          "gains_pct": [
+            -15.634500984904673,
+            -9.48020545965187,
+            -17.20496388973652
+          ],
+          "median_pct": -15.634500984904673
+        },
+        {
+          "name": "alt-fp32-t1-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            0.02499,
+            0.0244405,
+            0.025104
+          ],
+          "candidate_ms": [
+            0.03060955,
+            0.030928,
+            0.030737
+          ],
+          "gains_pct": [
+            -22.487194877951165,
+            -26.544055972668318,
+            -22.438655194391334
+          ],
+          "median_pct": -22.487194877951165
+        },
+        {
+          "name": "fp32-t2-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            0.02452205,
+            0.02416805,
+            0.02442845
+          ],
+          "candidate_ms": [
+            0.0295775,
+            0.0299115,
+            0.030035
+          ],
+          "gains_pct": [
+            -20.61593545400976,
+            -23.76463967924597,
+            -22.950903557122928
+          ],
+          "median_pct": -22.950903557122928
+        },
+        {
+          "name": "rewrite-t2-g99",
+          "n": 200,
+          "decision": "keep_fp32",
+          "reason": "p95",
+          "baseline_ms": [
+            0.02402895,
+            0.023818,
+            0.02685255
+          ],
+          "candidate_ms": [
+            0.0298155,
+            0.030386,
+            0.0454625
+          ],
+          "gains_pct": [
+            -24.08157659822837,
+            -27.575783021244437,
+            -69.30421877996692
+          ],
+          "median_pct": -27.575783021244437
+        }
+      ],
+      "checked": {
+        "fp32-t1-g99": {
+          "n": 5001,
+          "correct": 4953,
+          "max_abs": 0.0,
+          "tolerance_ratio": 0.0,
+          "quality": "pass"
+        },
+        "rewrite-t1-g99": {
+          "n": 5001,
+          "correct": 4953,
+          "max_abs": 0.0,
+          "tolerance_ratio": 0.0,
+          "quality": "pass"
+        },
+        "int8-t1-g99": {
+          "n": 5001,
+          "correct": 4954,
+          "max_abs": 6.767246246337891,
+          "tolerance_ratio": null,
+          "quality": "pass"
+        },
+        "alt-rewrite-t2-g99": {
+          "n": 5001,
+          "correct": 4953,
+          "max_abs": 1.1444091796875e-05,
+          "tolerance_ratio": 0.4090078397982611,
+          "quality": "pass"
+        }
+      }
+    },
+    "text": {
+      "winner": "int8-t2-g99",
+      "frozen": "int8-t2-g99",
+      "paired": [
+        {
+          "name": "int8-t2-g99",
+          "n": 200,
+          "decision": "recommend",
+          "reason": "stable-p95",
+          "baseline_ms": [
+            29.94799505,
+            29.091408949999998,
+            29.32128425
+          ],
+          "candidate_ms": [
+            7.13859585,
+            6.869317400000001,
+            6.352125099999999
+          ],
+          "gains_pct": [
+            76.16335972380902,
+            76.38712716937692,
+            78.33612932557688
+          ],
+          "median_pct": 76.38712716937692
+        },
+        {
+          "name": "int8-t1-g99",
+          "n": 200,
+          "decision": "recommend",
+          "reason": "stable-p95",
+          "baseline_ms": [
+            28.93878105,
+            29.639256850000002,
+            29.71757255
+          ],
+          "candidate_ms": [
+            9.895097550000001,
+            9.9597713,
+            10.01055275
+          ],
+          "gains_pct": [
+            65.80679216272657,
+            66.39669020581398,
+            66.31436590873234
+          ],
+          "median_pct": 66.31436590873234
+        },
+        {
+          "name": "alt-rewrite-t2-g99",
+          "n": 200,
+          "decision": "recommend",
+          "reason": "stable-p95",
+          "baseline_ms": [
+            29.306192399999997,
+            30.219958100000003,
+            29.64829885
+          ],
+          "candidate_ms": [
+            14.29537435,
+            14.4563046,
+            14.27813185
+          ],
+          "gains_pct": [
+            51.22063571110657,
+            52.16305544778369,
+            51.8416489180795
+          ],
+          "median_pct": 51.8416489180795
+        },
+        {
+          "name": "alt-fp32-t2-g99",
+          "n": 200,
+          "decision": "recommend",
+          "reason": "stable-p95",
+          "baseline_ms": [
+            29.44953685,
+            29.2250538,
+            29.40638985
+          ],
+          "candidate_ms": [
+            14.23749005,
+            14.23546965,
+            14.1182661
+          ],
+          "gains_pct": [
+            51.65462152251132,
+            51.29018496451836,
+            51.98912150720874
+          ],
+          "median_pct": 51.65462152251132
+        },
+        {
+          "name": "fp32-t2-g99",
+          "n": 200,
+          "decision": "recommend",
+          "reason": "stable-p95",
+          "baseline_ms": [
+            29.521929800000002,
+            29.312339350000002,
+            29.57779865
+          ],
+          "candidate_ms": [
+            16.23421845,
+            16.1978018,
+            16.2147541
+          ],
+          "gains_pct": [
+            45.00962992602198,
+            44.74067181540049,
+            45.17930731805831
+          ],
+          "median_pct": 45.00962992602198
+        },
+        {
+          "name": "alt-int8-t2-g99",
+          "n": 200,
+          "decision": "recommend",
+          "reason": "stable-p95",
+          "baseline_ms": [
+            29.49984875,
+            29.047080100000002,
+            28.9474455
+          ],
+          "candidate_ms": [
+            18.424665949999998,
+            18.34389235,
+            18.055048600000003
+          ],
+          "gains_pct": [
+            37.543185030736815,
+            36.84772346532691,
+            37.62818000641888
+          ],
+          "median_pct": 37.543185030736815
+        }
+      ],
+      "checked": {
+        "fp32-t1-g99": {
+          "n": 437,
+          "correct": 397,
+          "max_abs": 0.0,
+          "tolerance_ratio": 0.0,
+          "quality": "pass"
+        },
+        "rewrite-t1-g99": {
+          "n": 437,
+          "correct": 397,
+          "max_abs": 0.0,
+          "tolerance_ratio": 0.0,
+          "quality": "pass"
+        },
+        "int8-t1-g99": {
+          "n": 437,
+          "correct": 395,
+          "max_abs": 2.2412427067756653,
+          "tolerance_ratio": null,
+          "quality": "pass"
+        },
+        "int8-t2-g99": {
+          "n": 437,
+          "correct": 395,
+          "max_abs": 2.2412427067756653,
+          "tolerance_ratio": null,
+          "quality": "pass"
+        },
+        "alt-rewrite-t2-g99": {
+          "n": 437,
+          "correct": 397,
+          "max_abs": 2.6226043701171875e-05,
+          "tolerance_ratio": 0.17298557703130682,
+          "quality": "pass"
+        }
+      }
+    }
+  }
+}
