@@ -15,11 +15,15 @@ static void checked(int code, int line) {
         std::fprintf(stderr, "device call failed line=%d status=%d\n", line, code);
         std::exit(2);
     }
+    return;
 }
 #define CHECK(expr) checked(static_cast<int>(expr), __LINE__)
 
 static void fill(std::vector<float>& data, std::mt19937& gen) {
-    for (auto& v : data) v = (int(gen() % 17) - 8) / 32.0f;
+    for (auto& v : data) {
+        v = (int(gen() % 17) - 8) / 32.0f;
+    }
+    return;
 }
 
 static size_t check_shape(hipblasHandle_t h, int m, int k, int n) {

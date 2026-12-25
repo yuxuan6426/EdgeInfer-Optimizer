@@ -12,3 +12,9 @@ hipcc -std=c++17 -O2 examples/hipblas-check.cpp -lhipblas -o check-projections
 The check uses synthetic matrices with small binary fractions. A direct CPU loop independently checks every output. The chosen values permit exact accumulation in FP32. Non-finite values, any difference, an all-zero reference or an unexpected device count fail the check. A pass covers synthetic dense projections at these nine shapes only. Model weights, graph assignment, INT8 operators, service latency and end-to-end CPU versus accelerator comparisons remain outside this test.
 
 The provider supplies the runtime and compiler under its own terms. This repository distributes the test source only.
+
+## BW, one allocated device
+
+[First source revision](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/9884fae35fec1452132c94748f9a0d0062bf39b2/examples/hipblas-check.cpp) · [sanitized stdout](../evidence/hip/bw-01.txt)
+
+SCNet D003 allocated one BW 64 GB DCU on a Hygon C86 host with DTK 25.04.4. The Git blob was checked on the worker before compilation. The batch job completed with exit code 0. All 516,096 values across nine SGEMMs matched exactly. The compiler warned that the void input generator fell through to its end. The next revision uses explicit returns to allow a stricter build. No conclusion about ONNX provider support follows from a BLAS call.

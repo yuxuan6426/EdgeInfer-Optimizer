@@ -1,0 +1,11 @@
+HIP name=BW arch=gfx936:sramecc+:xnack- visible=1
+SGEMM m=16 k=768 n=768 checked=12288 nonzero=12278 max_abs=0
+SGEMM m=16 k=768 n=3072 checked=49152 nonzero=49124 max_abs=0
+SGEMM m=16 k=3072 n=768 checked=12288 nonzero=12284 max_abs=0
+SGEMM m=32 k=768 n=768 checked=24576 nonzero=24559 max_abs=0
+SGEMM m=32 k=768 n=3072 checked=98304 nonzero=98253 max_abs=0
+SGEMM m=32 k=3072 n=768 checked=24576 nonzero=24572 max_abs=0
+SGEMM m=64 k=768 n=768 checked=49152 nonzero=49115 max_abs=0
+SGEMM m=64 k=768 n=3072 checked=196608 nonzero=196478 max_abs=0
+SGEMM m=64 k=3072 n=768 checked=49152 nonzero=49139 max_abs=0
+DEVICE_CHECK_OK shapes=9 elements=516096
