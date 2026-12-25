@@ -53,6 +53,24 @@ jobs:
           bash -n tools/colab-shared
           python -m py_compile tools/recheck-shared tools/review-shared
           python tools/review-shared
+          python - <<'PY'
+          import json, pathlib, re
+          for file in pathlib.Path("examples").glob("colab-*.ipynb"):
+              data = json.loads(file.read_text())
+              assert data["metadata"]["colab"]["gpuType"] == "T4"
+              cells = [cell for cell in data["cells"] if cell["cell_type"] == "code"]
+              assert len(cells) == 1 and not cells[0]["outputs"]
+              code = "".join(cells[0]["source"])
+              compile(code, file.name, "exec")
+              assert "finally:" in code and "runtime.unassign()" in code
+              assert not any(word in code for word in ("drive.mount", "get_userdata", "auth.authenticate_user"))
+              assert re.search(r'REVISION = "[0-9a-f]{40}"', code)
+              assert '["timeout", "-k", "10s"' in code and "git get-tar-commit-id" in code
+              if file.name == "colab-shared.ipynb":
+                  assert "LIMIT = 1650" in code and "bash tools/colab-shared" in code
+                  assert "checkout/out/shared.json" in code
+              print("NOTEBOOK_CHECKED", file.name)
+          PY
           shopt -s nullglob
           for f in evidence/shared/*.json; do
             stem=$(basename "$f" .json)
