@@ -5,6 +5,8 @@ on:
     paths:
       - 'tools/resample'
       - '.github/workflows/sensitivity.yml'
+      - 'results/cpu-*/*.json'
+      - 'evidence/cpu/sensitivity.jsonl'
       - 'results/cpu-*/SOURCE.SHA256'
       - 'review.py'
   workflow_dispatch:
@@ -33,7 +35,10 @@ jobs:
         run: |
           set -euo pipefail
           grep -m1 'model name' /proc/cpuinfo
-          nproc
+          python -c 'import os; print("affinity", len(os.sched_getaffinity(0)))'
           timeout 90s python -m pip install --no-cache-dir --only-binary=:all: numpy==1.26.4
-          timeout 150s python tools/resample results/cpu-* | tee "$RUNNER_TEMP/analysis.log"
+          timeout 150s python tools/resample results/cpu-51718178283 results/cpu-51719683471 | tee "$RUNNER_TEMP/analysis.log"
           grep '^SENSITIVITY ' "$RUNNER_TEMP/analysis.log" | sha256sum
+          sed -n 's/^SENSITIVITY //p' "$RUNNER_TEMP/analysis.log" > "$RUNNER_TEMP/replayed.jsonl"
+          diff -u evidence/cpu/sensitivity.jsonl "$RUNNER_TEMP/replayed.jsonl"
+          echo FROZEN_OUTPUT_MATCH

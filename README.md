@@ -19,6 +19,8 @@ On two standard hosted x86-64 workers reporting AMD EPYC 9V74, both runs chose t
 
 Sentiment FP32 got 397 / 437 correct. INT8 lost two correct outcomes overall, a 0.458 percentage point drop. The larger gain includes the effect of changing threads. The digit model shrank from 26,143 to 19,931 bytes after static quantization, yet its one-thread screening P95 in run B grew from 0.0371 to 0.0758 ms. It missed the shortlist. In that same run, the matched mean favored the rewritten digit model while the P95 favored the original. Paired confirmation kept the original.
 
+**How much confidence should we put in these choices?** [Paired resampling](docs/sensitivity.md) kept the text P95 gain above the latency thresholds in all 10,000 draws per run. The one-point accuracy limit held in 8,528 draws on the same 437 sentences. Recheck with fresh labels before a quality-sensitive rollout.
+
 | Evidence | Download or inspect |
 | --- | --- |
 | A · [Run 51718178283](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51718178283) | [HTML](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/main/results/cpu-51718178283/report.html?raw=1) · [CSV](results/cpu-51718178283/decisions.csv) · [JSON](results/cpu-51718178283/summary.json) · [Traces](results/cpu-51718178283) |

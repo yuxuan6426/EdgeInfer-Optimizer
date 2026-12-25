@@ -18,6 +18,8 @@
 
 图像模型体现了保留基线的价值。静态 INT8 模型从 26,143 字节缩至 19,931 字节，第二次验收同线程短测 P95 却从 0.0371 增至 0.0758 毫秒，未进入前三。相同短测记录的平均值优先选择改写图，P95 优先选择原图。配对复测显示改写的收益无法稳定复现。
 
+**延迟结论比精度结论稳定。** 对每次运行的配对记录分别做 1 万次重采样，双线程文本候选全部满足三轮改善且中位数至少 5% 的门槛。两轮复用了相同的 437 条留出样本。量化后 4 条由对变错，2 条由错变对。按样本配对重采样，准确率下降的中间 95% 范围为 −0.686 至 +1.602 个百分点，其中 8,528 次满足 1 个百分点门槛。对精度有硬性要求时，应另取贴近实际业务的数据检验冻结配置。[方法与限制](sensitivity.md) · [两批结果](../evidence/cpu/sensitivity.jsonl)
+
 | 证据 | 报告与数据 |
 | --- | --- |
 | 第一次 · [运行 51718178283](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51718178283) | [HTML](https://github.com/yuxuan6426/EdgeInfer-Optimizer/blob/main/results/cpu-51718178283/report.html?raw=1) · [CSV](../results/cpu-51718178283/decisions.csv) · [JSON](../results/cpu-51718178283/summary.json) · [逐次记录](../results/cpu-51718178283) |
