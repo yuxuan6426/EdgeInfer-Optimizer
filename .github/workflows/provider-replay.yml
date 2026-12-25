@@ -52,4 +52,10 @@ jobs:
               *) exit 2 ;;
             esac
             python tools/test-provider-replay "$raw"
+            report="$RUNNER_TEMP/$stem"
+            python tools/report-providers "$raw" "$report" --emit
+            (cd "$report" && sha256sum -c SHA256SUMS)
+            if [[ -d "results/providers/$stem" ]]; then
+              diff -ru "results/providers/$stem" "$report"
+            fi
           done

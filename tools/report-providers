@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Generate an offline report from validated provider evidence. Standard library only."""
+import csv
+from hashlib import sha256
+import json
+from pathlib import Path
+import runpy
+from statistics import median
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from report import REASONS, STYLE, TASKS, esc, table
+from review import compare, pct
+from provider_evidence import CPU, CUDA, OV
+
+verify = runpy.run_path(str(ROOT / "tools/review-providers"))["review"]
+LABEL = {CPU: "ORT CPU", CUDA: "CUDA", OV: "OpenVINO CPU"}
+SIGNAL = {"pass": "通过", "keep_fp32": "回退", "rejected": "精度未过", "failed": "不可用",
+          "insufficient": "证据不足", "logits": "输出有偏差"}
+
+
+def tag(name, ep):
+    return LABEL[ep if name.startswith("alt-") else CPU] + " · " + name.removeprefix("alt-")
+
+
+def fmt(value, digits=3):
+    return "—" if value is None else f"{value:,.{digits}f}"
+
+
+def details(row):
+    if "proof" in row:
+        return ", ".join(f"{width} {proof[1]}" for width, proof in row["proof"].items())
+    return row.get("reason", "")
+
+
+def compare_rows(task, d):
+    checked = d["holdout"]["checked"]
+    chosen = d["holdout"]["winner"]
+    rows = []
+    for name, row in d["screen"]["candidates"].items():
+        cfg = row["config"]
+        t = row.get("timing", {})
+        memory = row.get("device_memory") or {}
+        trials = d["selection"]["tested"].get(name)
+        last = trials[-1] if trials else None
+        h = checked.get(name, {})
+        rows.append(dict(task=task, name=name, provider=cfg["provider"], variant=cfg["variant"],
+                         threads=cfg["threads"], level=cfg["level"], selected=int(name == chosen),
+                         screening=row["status"], evidence=details(row),
+                         model_bytes=d["graphs"][cfg["variant"]]["bytes"],
+                         search_correct=row.get("correct"), search_count=row.get("n"),
+                         p95_ms=row["p95_ns"]/1e6 if t else None, serial_qps=row.get("serial_qps"),
+                         process_peak_kib=t.get("peak_rss_kib"), gpu_used_mib=memory.get("after_widths_mib"),
+                         gpu_before_mib=memory.get("before_mib"),
+                         setup_ms=t["create_ns"]/1e6 if t else None,
+                         first_ms=t["cold_ns"]/1e6 if t else None,
+                         attempts=len(trials) if trials else 0, last_reason=last["reason"] if last else None,
+                         median_gain_pct=100*median(last["gains"]) if last else None,
+                         holdout_correct=h.get("correct"), holdout_count=h.get("n"),
+                         holdout_gate=h.get("quality")))
+    return rows
+
+
+def body(task, d, ep, rows):
+    s, choice, hold = d["screen"], d["selection"], d["holdout"]
+    chosen, checked = hold["winner"], hold["checked"]
+    base = checked[s["baseline"]]
+    page = f'<section><h2>{TASKS[task]}</h2><p>锁定 {esc(tag(choice["frozen"], ep))}，最终采用 {esc(tag(chosen, ep))}。</p>'
+    trials, pairs = [], []
+    for k, attempts in choice["tested"].items():
+        for i, trial in enumerate(attempts):
+            traces = trial["rounds"]
+            values = [f'{pct(r["a"])/1e6:.4f} → {pct(r["b"])/1e6:.4f}' for r in traces]
+            cells = [esc(tag(k, ep)), str(trial["count"]), *values, f'{median(trial["gains"]):+.2%}',
+                     esc(REASONS[trial["reason"]])]
+            pairs.append((k == chosen and i == len(attempts)-1, cells))
+            trials.append(dict(name=k, n=trial["count"], decision=trial["decision"], reason=trial["reason"],
+                               baseline_ms=[pct(r["a"])/1e6 for r in traces],
+                               candidate_ms=[pct(r["b"])/1e6 for r in traces],
+                               gains_pct=[100*x for x in trial["gains"]],
+                               median_pct=median(trial["gains"])*100))
+    page += '<h3>配对 P95 · 每格从单线程原版指向候选，单位为毫秒</h3>'
+    page += table(["执行后端与配置", "每轮次数", "第一轮", "第二轮", "第三轮", "改善中位数", "性能判断"], pairs)
+    noise = []
+    for n, r in choice["controls"].items():
+        noise.append(esc(n) + " 次的 A/A 对照为 " + "、".join(f"{x:+.2%}" for x in compare(r, int(n))[0]))
+    page += '<p class="note">' + "。".join(noise) + "。</p>"
+    quality = []
+    for name, a in checked.items():
+        quality.append((name == chosen, [esc(tag(name, ep)), f'{a["correct"]:,} / {a["n"]:,}',
+                         f'{a["correct"]/a["n"]:.3%}', f'{100*(a["correct"]-base["correct"])/a["n"]:+.3f}',
+                         esc(SIGNAL[a["quality"]]), "采用" if name == chosen else "对照"]))
+    page += '<h3>冻结配置后的独立留出集</h3>'
+    page += table(["执行后端与配置", "正确数", "Top-1", "变化 / 百分点", "精度", "用途"], quality)
+    page += '<h3>全部候选 · 短测与占用</h3>'
+    screen = []
+    high = max(r["p95_ms"] for r in rows if r["p95_ms"] is not None)
+    for r in sorted(rows, key=lambda r: r["p95_ms"] or float("inf")):
+        ms = r["p95_ms"]
+        bar = "" if ms is None else f'<span class="bar"><b style="width:{100*ms/high:.2f}%"></b></span>'
+        screen.append((bool(r["selected"]), [esc(tag(r["name"], ep)), esc(SIGNAL[r["screening"]]),
+                        bar + fmt(ms, 5), fmt(r["serial_qps"], 1),
+                        fmt(r["process_peak_kib"]/1024 if r["process_peak_kib"] else None, 1),
+                        fmt(r["gpu_used_mib"], 0), fmt(r["first_ms"]), fmt(r["model_bytes"]/1048576)]))
+    page += table(["执行后端与配置", "准入", "P95 / ms", "请求/秒", "进程 MiB", "显存 MiB", "首次 ms", "模型 MiB"], screen)
+    page += '<p class="note">条形按本任务的短测最高 P95 缩放。仅通过准入的候选参与排名。横线表示缺少测量或该项不适用。</p>'
+    page += '<details><summary>按输入宽度查看执行证据及淘汰原因</summary>'
+    page += table(["执行后端与配置", "输入宽度及依据"], [
+        (bool(r["selected"]), [esc(tag(r["name"], ep)), esc(r["evidence"])]) for r in rows])
+    page += "</details></section>"
+    return page, dict(winner=chosen, frozen=choice["frozen"], paired=trials,
+                      checked={k: {f: v for f, v in a.items() if f != "hits"} for k, a in checked.items()})
+
+
+def generate(path, dest):
+    payload = path.read_bytes()
+    record = json.loads(payload)
+    verify(record, require_gpu=path.stem.startswith("t4-"))
+    env, tasks = record["environment"], record["tasks"]
+    ep = env["providers"][1]
+    assert (path.stem.startswith("openvino-") and ep == OV) or (path.stem.startswith("t4-") and ep == CUDA)
+    dest.mkdir(exist_ok=True, parents=True)
+    digest = sha256(payload).hexdigest()
+    device = env["device"]
+    runtime = next(v for k, v in env["packages"].items() if k.startswith("onnxruntime"))
+    accelerator = f' · {esc(device["name"])} · 驱动 {esc(device["driver"])}' if ep == CUDA else ""
+    page = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>EdgeInfer · ORT CPU 与 {esc(LABEL[ep])}</title><style>{STYLE}
+.bar{{width:68px}}details td:last-child{{white-space:normal}}small{{overflow-wrap:anywhere}}
+@media print{{.bar{{width:35px}}td:first-child{{font-size:11px}}}}
+</style><main><header><div class="eyebrow">EDGEINFER　/　同机复测　·　{esc(path.stem)}</div>
+<h1>ORT CPU 与 {esc(LABEL[ep])}，哪种配置更快？</h1>
+<p>{esc(env["cpu"])} · {env["affinity"]} 个可用逻辑核心{accelerator}<br>
+Python {esc(env["python"])} · ONNX Runtime {esc(runtime)} · 批量 1 · 并发 1</p>
+<small>提交 {esc(env["revision"])}<br>原始记录 SHA-256　{digest}</small></header><div class="cols">"""
+    all_rows = []
+    summary = dict(environment=env, record_sha256=digest, tasks={})
+    sections = []
+    for task in TASKS:
+        d = tasks[task]
+        rows = compare_rows(task, d)
+        all_rows.extend(rows)
+        text, summary["tasks"][task] = body(task, d, ep, rows)
+        sections.append(text)
+        selected, = [r for r in rows if r["selected"]]
+        gain = selected["median_gain_pct"]
+        desc = "保留单线程原版" if gain is None else f"三轮 P95 改善中位数 {gain:.2f}%"
+        page += (f'<div class="call"><div class="eyebrow">{TASKS[task]}</div>'
+                 f'<div class="big">{esc(tag(selected["name"], ep))}</div>'
+                 f'<p>{desc} · 留出集 {selected["holdout_correct"]:,} / {selected["holdout_count"]:,}</p></div>')
+    page += """</div><h2>怎样复核结论</h2>
+<p>输入就绪后开始计时，输出同步返回时结束，包括设备传输。每个后端评估原图、改写图和量化图，各用一个和两个算子内线程。每个后端最多选三个替代方案，与同机 CPU 单线程原模型交错复测。图优化均设为 g99。</p>
+<p>每轮先预热 20 次。三轮 P95 都要改善，改善中位数至少 5%。分位数冲突、对照漂移或运行先后影响结论时追加复测。性能优胜者在留出集上最多允许下降 1 个百分点。失败就保留原版。额外的后端样例只用于对照。</p>"""
+    page += "".join(sections)
+    page += """<footer><p>计时和逐宽度执行跟踪分开。进程内存取独立短测进程 VmHWM。显存取单独会话运行各输入宽度后的全卡用量，可能含其他进程，不能据此估计峰值。首次耗时排除会话建立时间。每秒请求数按串行调用计算。</p>
+<p>证据范围限于本次实际运行的型号、软件、模型及数据。更换设备后须重测。</p></footer></main></html>"""
+    assert len(all_rows) == 24 and page.count("<table>") == 8
+    assert all(t not in page for t in ("<script", "<iframe", "http://", "https://", "\ufffd"))
+    (dest / "report.html").write_text(page)
+    with (dest/"decisions.csv").open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=all_rows[0], lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(all_rows)
+    (dest/"summary.json").write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n")
+    files = ["report.html", "decisions.csv", "summary.json"]
+    (dest/"SHA256SUMS").write_text("".join(sha256((dest/p).read_bytes()).hexdigest() + "  " + p + "\n" for p in files))
+    print("CHECKED_REPORT", path.stem, len(all_rows), "candidates")
+
+
+def emit(dest, name):
+    for f in ["report.html", "decisions.csv", "summary.json", "SHA256SUMS"]:
+        raw = json.dumps((dest/f).read_text(), ensure_ascii=True)
+        for i in range(0, len(raw), 2100):
+            print("PORTABLE", name, f, i, raw[i:i+2100])
+        print("END_PORTABLE", name, f, len(raw))
+
+
+if __name__ == "__main__":
+    src = Path(sys.argv[1])
+    output = Path(sys.argv[2])
+    generate(src, output)
+    if "--emit" in sys.argv:
+        emit(output, src.stem)
