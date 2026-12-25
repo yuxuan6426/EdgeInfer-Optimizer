@@ -69,16 +69,31 @@ def stress(dtype, weight):
                 count=y.size, different=int((y != truth).sum()))
 
 
+def exclusions(path, variant):
+    # The public file has 38 constant-right-hand-side MatMuls in graph order.
+    # Use positions so neither labels nor activations choose the nodes.
+    if variant not in ("reduced-last2", "reduced-edges", "uint8-edges"):
+        return []
+    graph = onnx.load(path, load_external_data=False).graph
+    weights = {t.name for t in graph.initializer}
+    nodes = [n.name for n in graph.node if n.op_type == "MatMul" and n.input[1] in weights]
+    assert len(nodes) == len(set(nodes)) == 38 and all(nodes)
+    return nodes[-2:] if variant == "reduced-last2" else nodes[:6] + nodes[-8:]
+
+
 def transform(variant):
     fp32, target = [model_path("text", v) for v in ("fp32", variant)]
+    exclude = exclusions(fp32, variant)
+    unsigned = variant.startswith("uint8")
+    reduce = variant.startswith("reduced")
     if variant == "int8":
         if not target.exists():
             quantize_text(fp32, target)
     else:
         recipe = create_pass_from_dict(OnnxDynamicQuantization, {
             "op_types_to_quantize": ["MatMul"], "per_channel": True, "quant_preprocess": False,
-            "nodes_to_exclude": [], "precision": "uint8" if variant == "uint8" else "int8",
-            "reduce_range": variant == "reduced",
+            "nodes_to_exclude": exclude, "precision": "uint8" if unsigned else "int8",
+            "reduce_range": reduce,
         }, disable_search=True)
         result = recipe.run(ONNXModelHandler(model_path=str(fp32)), str(target))
         assert Path(result.model_path).resolve() == target.resolve()
@@ -86,16 +101,16 @@ def transform(variant):
     graph = onnx.load(target, load_external_data=False).graph
     weights = {node.input[1] for node in graph.node if node.op_type == "MatMulInteger"}
     tensors = [numpy_helper.to_array(t) for t in graph.initializer if t.name in weights]
-    assert identity["ops"]["MatMulInteger"] == len(tensors) == 38
-    assert {t.dtype.name for t in tensors} == {"uint8" if variant == "uint8" else "int8"}
+    assert identity["ops"]["MatMulInteger"] == len(tensors) == 38 - len(exclude)
+    assert {t.dtype.name for t in tensors} == {"uint8" if unsigned else "int8"}
     low, high = min(int(t.min()) for t in tensors), max(int(t.max()) for t in tensors)
-    if variant == "reduced":
+    if reduce:
         assert -64 <= low < 0 < high <= 64
     if variant == "int8":
         original = json.loads(Path("results/cpu-51718178283/text-graphs.json").read_text())
         assert identity["sha256"] == original["int8"]["sha256"]
     return dict(sha256=identity["sha256"], bytes=identity["bytes"], weight_low=low,
-                weight_high=high, weight_type=tensors[0].dtype.name, matmuls=len(tensors))
+                weight_high=high, weight_type=tensors[0].dtype.name, matmuls=len(tensors), excluded=len(exclude))
 
 
 def main():
@@ -116,7 +131,7 @@ def main():
     ref, hits, _ = predict("text", BASE, search)
     result["reference"] = dict(correct=hits.count("1"), hits=hits)
     print("RANGE_REFERENCE", hits.count("1"), len(search), flush=True)
-    for variant in ("int8", "reduced", "uint8"):
+    for variant in ("int8", "reduced", "uint8", "reduced-last2", "reduced-edges", "uint8-edges"):
         result["graphs"][variant] = transform(variant)
         gc.collect()
         for level in ((99, 1) if variant == "int8" else (99,)):
@@ -133,7 +148,7 @@ def main():
                   changed=sum(a != b for a, b in zip(hits, bits)))
             print("RANGE_SCORE", key, row["correct"], len(search), row["quality"], row["changed"], flush=True)
     raw = json.dumps(result, separators=(",", ":"), allow_nan=False)
-    assert not re.search(r"(?i)secret|bearer |https?:|@|/home/|/data/|/content/|[?]token", raw)
+    assert not re.search(r"(?i)secret|bearer |https?:|\S@\S|/home/|/data/|/content/|[?]token", raw)
     (OUT/"range.json").write_text(raw + "\n")
     for i in range(0, len(raw), 1900):
         print("RANGE_PART", i, raw[i:i+1900], flush=True)

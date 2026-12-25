@@ -18,3 +18,14 @@ timeout -k 5s 570s bash tools/install-providers CUDAExecutionProvider
 timeout -k 10s 2090s bash tools/paired-search CUDAExecutionProvider
 timeout 50s python tools/review-providers --require-gpu
 echo EDGEINFER_GPU_REVIEW_PASS
+# Diagnostic outcomes do not participate in the primary experiment.
+# Run only after the held-out comparison has been committed to its own file.
+export OMP_WAIT_POLICY=PASSIVE TOKENIZERS_PARALLELISM=false PYTHONHASHSEED=6426
+export PYTHONUNBUFFERED=1
+if timeout -k 5s 640s python tools/diagnose-range; then
+    libs=$(python -c 'import pathlib,sysconfig; print(":".join(str(p) for p in sorted((pathlib.Path(sysconfig.get_path("purelib"))/"nvidia").glob("*/lib"))))')
+    export LD_LIBRARY_PATH="$libs:${LD_LIBRARY_PATH:-/usr/local/nvidia/lib64}"
+    timeout -k 5s 150s python tools/trace-int8 || echo ASSIGNMENT_DIAGNOSTIC_INCOMPLETE
+else
+    echo RANGE_DIAGNOSTIC_INCOMPLETE
+fi

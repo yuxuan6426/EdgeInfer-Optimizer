@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Trace rejected INT8 on a second single T4 worker, without timing or promotion."""
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from provider_evidence import CUDA, covered
+from sources import OUT, feed, fingerprint, rows
+from worker import BASE, session, trace_operations
+
+if not __debug__:
+    raise RuntimeError("assertions required")
+r = json.loads((OUT / "range.json").read_text())
+samples = rows("text")["search"]
+assert r["split"]["sha256"] == fingerprint(samples)
+cfg = dict(BASE, variant="int8", provider=CUDA)
+s = session("text", cfg)
+batches = {}
+for _, x, _ in samples:
+    batches.setdefault(str(x[0].shape[-1]), feed("text", s, x))
+del s
+trace = {"by_width": {k: trace_operations("text", cfg, [batch]) for k, batch in batches.items()}}
+state, reasons = covered(trace, CUDA, "text", r["split"]["widths"])
+record = dict(revision=r["revision"], graph=r["graphs"]["int8"]["sha256"], split=r["split"],
+              provider=CUDA, trace=trace, state=state, reasons=reasons)
+print("INT8_TRACE_CLASS", state, reasons, flush=True)
+(OUT / "assignment.json").write_text(json.dumps(record, separators=(",", ":")) + "\n")
