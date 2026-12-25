@@ -35,11 +35,30 @@ The ten GitHub jobs used the standard Linux runner image `ubuntu-24.04`, build `
 | Platform | Worker | Scope and evidence |
 | --- | --- | --- |
 | SCNet H002 | 7285H queue, one CPU core | Recomputed [sensitivity estimates](sensitivity.md) from both stored trials with NumPy 1.24.4. Output matched the GitHub worker byte for byte. |
-| Intern InkStone | 4 CPU cores, 16 GB, aarch64 | Offline review of both CPU runs, a PyTorch 2.7.1+cpu numerical check and a second PyTorch check of a 16×768 by 768×3072 product. ONNX Runtime was unavailable in this image. |
+| Intern InkStone | 4 CPU cores, 16 GB, aarch64 | Offline review of both CPU runs, a PyTorch 2.7.1+cpu numerical check and a second PyTorch check of a 16×768 by 768×3072 product. The base image did not include ONNX Runtime. |
 | SCNet D003 | BW 64 GB DCU, gfx936, DTK 25.04.4 | [Nine synthetic projections](hip.md). A multi-target compile hit the time limit. A strict targeted build exposed a transcription error in the record. The corrected record passed a fresh comparison. |
 | GitHub Actions | Neoverse-N2, Xeon 6975P-C, EPYC 9V74 | [Two matched pairs](portability.md), each at a shared source revision. [Independent replay](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51731623666) on EPYC 9V74 compared all six CPU reports. |
 | GitHub Actions | AMD EPYC 7763 | [OpenVINO CPU probe](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51729483084) verified FP32 outputs and a fully assigned fused subgraph on all tested widths. |
 | GitHub Actions | Intel Xeon Platinum 8573C | [GPU package preflight](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51730427956) checked download metadata and a source archive. The runner had no CUDA device. |
+
+## Same-host and offline validation
+
+The rows below separate actual inference from reconstruction on a second worker. No pairing uses a reference on another machine.
+
+| Platform | Measured worker | Record and purpose |
+| --- | --- | --- |
+| Colab | Tesla T4 15,360 MiB, driver 580.82.07, Xeon 2.00 GHz × 2 | [First search](../evidence/providers/t4-01.json) on source [b8ad56a5](https://github.com/yuxuan6426/EdgeInfer-Optimizer/tree/b8ad56a5a1c1fb471cf1a7d4be1dc126f773e657) and [fresh repeat](../evidence/providers/t4-02.json) on [673a3c9c](https://github.com/yuxuan6426/EdgeInfer-Optimizer/tree/673a3c9c675f869b5a73a26b43bd2fac4f339a3d). Two same-instance CPU vs CUDA comparisons with different host thread choices. |
+| Colab | Same reported T4 and CPU class, separate allocation | [Shared reference](../evidence/shared/t4-03.json) on [aa69b226](https://github.com/yuxuan6426/EdgeInfer-Optimizer/tree/aa69b226b322506045b2b1daae432595c5f588a7). Four CUDA FP32 options, a CPU pair and 240 timed inputs per round. |
+| GitHub Actions | AMD EPYC 9V45 × 4 and Intel Xeon Platinum 8573C × 4 | Two full ORT vs OpenVINO CPU searches on [EPYC](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51732353965) and [Xeon](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51739809830). |
+| GitHub Actions | Intel Xeon 6975P-C × 4 | [CPU rerun](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51739809828). Original digit model retained. Two-thread text INT8 passed with a median 77.49% P95 gain and 395/437 correct. |
+| Intern InkStone | aarch64, 4 vCPU, 16 GB, Python 3.11.15, ORT 1.24.4 | [Completed both FP32 holdouts](../evidence/cpu/inkstone-fp32.json) with staged, digest-checked inputs and offline wheels. Results cover aggregate counts. Loop times include the full split. |
+| GitHub Actions | Neoverse-V3 and AMD EPYC 9V45 | [Offline runs](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51739113010) of [the public example](../examples/offline-fp32) reproduced the full preview correctness vectors. |
+| GitHub Actions | Intel Xeon Platinum 8573C × 4 and Intel Xeon 6975P-C × 4 | [Independent replay](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51741878939) checked timing order and ten altered records. [Transfer tests](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/runs/51742243118) restored the three T4 outputs and rejected broken copies. These checks used CPU only. |
+| GitHub Codespaces | AMD EPYC 7763 × 2 | Remote working copy for staging, checksums, independent offline reconstruction and publishing. No inference performance in this table comes from that workspace. |
+
+### Recovering an offline CPU run
+
+On the InkStone worker the catalog label and interpreter version differed. Inspect the actual architecture and Python ABI before staging wheels. Use a relative entry point inside the mounted code directory. The starting image had PyTorch but lacked ORT. Stage the [offline dependencies](../environments/offline-cpu.lock) on a compatible connected worker, verify the six assets from [sources.py](../sources.py) in `work/` and run `python examples/offline-fp32` on the isolated worker. The receipt-only option `--check-receipt` requires no runtime wheel and makes no inference calls.
 
 ## How to trace a later commit
 

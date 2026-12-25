@@ -2,7 +2,7 @@
 
 ## Question
 
-On the initial Colab Tesla T4 worker, the CPU provider accepted 397 of 435 search labels with FP32. The per-channel signed INT8 file got only 211 correct on that host CPU. The CUDA-requested INT8 path got 213. Both failed the search accuracy check before timing or execution tracing. The device responsible for the rejected path's computation remains undetermined.
+On the initial Colab Tesla T4 worker, the CPU provider accepted 397 of 435 search labels with FP32. The per-channel signed INT8 file got only 211 correct on that host CPU. The CUDA-requested INT8 path got 213. Both failed the search accuracy check before timing or execution tracing. This first run did not record placement for the rejected path. A separate trace in the second session below identifies the mixed execution on that worker.
 
 [ORT's quantization guidance](https://onnxruntime.ai/docs/performance/model-optimizations/quantization.html#when-and-why-do-i-need-to-try-u8u8) describes possible saturation on some x86 paths using unsigned activations and signed weights. A large accuracy difference alone cannot identify this mechanism. [Olive 0.13.0](https://github.com/microsoft/Olive/blob/v0.13.0/olive/passes/onnx/quantization.py) provides controls for both weight range and signedness.
 
