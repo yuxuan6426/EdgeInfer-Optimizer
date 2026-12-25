@@ -1,0 +1,62 @@
+name: Paired ORT and OpenVINO search
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/provider-search.yml'
+      - 'tools/compare-providers'
+      - 'tools/install-providers'
+      - 'tools/paired-search'
+      - 'provider_evidence.py'
+      - 'worker.py'
+      - 'models.py'
+      - 'sources.py'
+      - 'policy.py'
+      - 'screen.py'
+      - 'confirm.py'
+      - 'search.py'
+      - 'requirements-cpu.lock'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: provider-search-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      PYTHONUNBUFFERED: '1'
+      TOKENIZERS_PARALLELISM: 'false'
+      PIP_NO_CACHE_DIR: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11.18'
+      - name: Record the worker class without account or host identifiers
+        shell: bash
+        run: |
+          set -eu
+          python -c 'import os, platform; print("MACHINE", platform.machine(), "affinity", len(os.sched_getaffinity(0)))'
+          LC_ALL=C lscpu | grep -E '^(Architecture:|Model name:|Vendor ID:)' || true
+      - name: Reject incomplete, mixed and misleading provider evidence
+        run: python tools/test-provider
+      - name: Install an isolated CPU runtime with OpenVINO
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/ort-comparison"
+          source "$RUNNER_TEMP/ort-comparison/bin/activate"
+          timeout 420s bash tools/install-providers OpenVINOExecutionProvider
+      - name: Search the same candidate grid on both execution providers
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/ort-comparison/bin/activate"
+          timeout -k 10s 1800s bash tools/paired-search OpenVINOExecutionProvider

@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Compare two ORT providers on one host with a frozen grid and paired P95."""
+import importlib.metadata as metadata
+import json
+import os
+from pathlib import Path
+import platform
+import re
+from statistics import median
+import subprocess
+import sys
+
+import numpy as np
+import onnxruntime as ort
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from confirm import paired
+from evidence import processor_name
+from models import TOLERANCE
+from policy import p95, quality
+from provider_evidence import CPU, CUDA, OV, covered
+from screen import predict
+from search import configurations, olive_metrics
+from sources import OUT, feed, fingerprint, rows
+from worker import BASE, endpoints, key, session
+
+ORIGINAL = key(BASE)
+VARIANTS = ("fp32", "rewrite", "int8")
+
+
+def serialized(value):
+    return json.dumps(value, separators=(",", ":"), allow_nan=False)
+
+
+def load(name):
+    return json.loads((OUT / (name + ".json")).read_text())
+
+
+def device_info(ep):
+    if ep == OV:
+        return dict(type="CPU", name=processor_name())
+    if ep != CUDA:
+        raise ValueError("no hardware check for this provider")
+    rows = subprocess.check_output(
+        ["nvidia-smi", "--query-gpu=name,memory.total,driver_version",
+         "--format=csv,noheader,nounits"], text=True, timeout=10).strip().splitlines()
+    if len(rows) != 1:
+        raise RuntimeError("one visible NVIDIA GPU required")
+    name, mib, driver = (s.strip() for s in rows[0].split(","))
+    if not re.fullmatch(r"[a-zA-Z0-9 ._+-]+", name) or not re.fullmatch(r"[0-9.]+", driver):
+        raise RuntimeError("unexpected device description")
+    return dict(type="GPU", name=name, memory_mib=int(mib), driver=driver)
+
+
+def environment(ep):
+    revision = os.getenv("EDGEINFER_REVISION") or os.getenv("GITHUB_SHA", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("set EDGEINFER_REVISION to the verified Git commit")
+    run = os.getenv("GITHUB_RUN_ID", "")
+    assert not run or run.isdigit()
+    runtime = "onnxruntime-openvino" if ep == OV else "onnxruntime-gpu"
+    ort_wheels = [d.name.lower() for d in metadata.distributions() if d.name.lower().startswith("onnxruntime")]
+    assert ort_wheels == [runtime], "install exactly one ONNX Runtime distribution"
+    assert ep in ort.get_available_providers()
+    names = ["numpy", "onnx", "olive-ai", "torch", "pyarrow", "tokenizers",
+             "transformers", "opentelemetry-sdk", runtime]
+    if ep == CUDA:
+        names.extend(sorted(d.name for d in metadata.distributions() if d.name.startswith("nvidia-")))
+    return dict(revision=revision, run=run, arch=platform.machine(), cpu=processor_name(),
+                affinity=len(os.sched_getaffinity(0)), python=platform.python_version(),
+                packages={k: metadata.version(k) for k in names}, device=device_info(ep),
+                providers=[CPU, ep], batch=1, concurrency=1)
+
+
+def vram_sample(kind, cfg, samples):
+    # Device total at a defined point in a separate session. No polling inside timings.
+    if cfg["provider"] != CUDA:
+        return None
+    def used():
+        value = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+            text=True, timeout=8).strip()
+        return int(value)
+    try:
+        before = used()
+        s = session(kind, cfg)
+        seen = set()
+        for _, x, _ in samples:
+            if x[0].shape[-1] not in seen:
+                s.run(None, feed(kind, s, x))
+                seen.add(x[0].shape[-1])
+        return {"before_mib": before, "after_widths_mib": used()}
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return None
+
+
+def check_outputs(kind, cfg, data, ref, expected):
+    logits, hits, _ = predict(kind, cfg, data)
+    diff = np.abs(logits.astype(np.float64) - ref.astype(np.float64))
+    tol = TOLERANCE[kind]
+    ratio = None
+    if cfg["variant"] != "int8":
+        ratio = float(np.max(diff / (tol["atol"] + tol["rtol"] * np.abs(ref.astype(np.float64)))))
+    status = "logits" if ratio is not None and ratio > 1 else quality(expected, hits)
+    return dict(hits=hits, n=len(data), correct=hits.count("1"), max_abs=float(diff.max()),
+                tolerance_ratio=ratio, quality=status)
+
+
+def screen_one(kind, cfg, data, ref, expected, widths):
+    row = dict(config=cfg)
+    try:
+        row.update(check_outputs(kind, cfg, data, ref, expected))
+        if row["quality"] != "pass":
+            row.update(status="rejected", reason=row["quality"])
+            return row
+        result = subprocess.run([sys.executable, "worker.py", kind, serialized(cfg)],
+                                check=True, text=True, stdout=subprocess.PIPE, timeout=150)
+        timing = json.loads(result.stdout.strip().splitlines()[-1])
+        status, proof = covered(timing, cfg["provider"], kind, widths)
+        samples = timing["raw_ns"]
+        row.update(timing=timing, status=status, proof=proof, p95_ns=p95(samples),
+                   olive=olive_metrics(samples), serial_qps=len(samples) * 1e9 / sum(samples))
+        if status == "pass":
+            row["device_memory"] = vram_sample(kind, cfg, data)
+        return row
+    except Exception as exc:
+        # Store the failure class only. Runtime error messages can contain paths.
+        if cfg["provider"] == CPU:
+            raise
+        print("CANDIDATE_ERROR", kind, key(cfg), type(exc).__name__, flush=True)
+        return dict(config=cfg, status="failed", reason=type(exc).__name__)
+
+
+def experiment(kind, ep, manifest):
+    parts = rows(kind)
+    splits = manifest["splits"][kind]
+    for split, data in parts.items():
+        assert fingerprint(data) == splits[split]["sha256"]
+    data = parts["search"]
+    ref, truth, _ = predict(kind, BASE, data)
+    table = {}
+    grid = list(configurations(VARIANTS, levels=(99,)))
+    assert len(grid) == 6
+    for provider in [CPU, ep]:
+        for options in grid:
+            cfg = dict(options, provider=provider, per_shape=True)
+            name = ("" if provider == CPU else "alt-") + key(cfg)
+            row = table[name] = screen_one(kind, cfg, data, ref, truth, splits["search"]["widths"])
+            print("SCREEN", kind, name, row["status"], row.get("reason", ""),
+                  row.get("correct"), row.get("p95_ns"), flush=True)
+            if "proof" in row and row["status"] != "pass":
+                print("EXCLUDED", kind, name, serialized(row["proof"]), flush=True)
+                for width, trace in row["timing"]["by_width"].items():
+                    print("EXCLUDED_TRACE", width, serialized(trace), flush=True)
+    assert table[ORIGINAL]["status"] == "pass"
+    eligible = [k for k in table if table[k]["status"] == "pass"]
+    ranking = sorted(eligible, key=lambda k: (table[k]["p95_ns"], k))
+    shortlists = [[k for k in ranking if table[k]["config"]["provider"] == p and k != ORIGINAL][:3]
+                  for p in (CPU, ep)]
+    if any(not group for group in shortlists):
+        raise RuntimeError("no eligible challenger on one of the providers")
+    finalists = [k for k in ranking if any(k in group for group in shortlists)]
+    results = dict(baseline=ORIGINAL, candidates=table, ranking=ranking, finalists=finalists,
+                   tolerance=TOLERANCE[kind], alternate_options=endpoints(dict(BASE, provider=ep))[0][1])
+    print("FINALISTS", kind, finalists, flush=True)
+    choice = paired(kind, results, data)
+    frozen = choice["frozen"]
+    # Declare secondary per-provider comparisons before opening the holdout.
+    diagnostics = []
+    for group in shortlists:
+        accepted = [k for k in group if choice["tested"][k][-1]["decision"] == "recommend"]
+        diagnostics.append(max(accepted, key=lambda k: median(choice["tested"][k][-1]["gains"]),
+                               default=group[0]))
+    canonical = [key(dict(BASE, variant=v)) for v in VARIANTS]
+    locked = list(dict.fromkeys(canonical + [frozen] + diagnostics))
+    choice["inspect"] = locked
+    (OUT / (kind + "-frozen.json")).write_text(serialized(choice) + "\n")
+    print("FROZEN", kind, frozen, "inspect", locked, flush=True)
+    data = parts["holdout"]
+    ref, truth, _ = predict(kind, BASE, data)
+    checked = {}
+    for name in locked:
+        cfg = table[name]["config"]
+        row = checked[name] = check_outputs(kind, cfg, data, ref, truth)
+        print("HOLDOUT", kind, name, row["correct"], row["n"], row["quality"], flush=True)
+    winner = frozen if checked[frozen]["quality"] == "pass" else ORIGINAL
+    print("FINAL", kind, winner, flush=True)
+    return dict(graphs=load(kind + "-graphs"), screen=results, selection=choice,
+                holdout=dict(checked=checked, winner=winner))
+
+
+def main(ep):
+    env = environment(ep)
+    print("MACHINE", serialized(env), flush=True)
+    manifest = load("manifest")
+    report = dict(schema=1, environment=env, manifest=manifest, tasks={})
+    for task in ("image", "text"):
+        report["tasks"][task] = experiment(task, ep, manifest)
+    assert environment(ep) == env
+    raw = serialized(report)
+    if re.search(r"(?i)authorization|/home/|/data/|/content/|secret|bearer |https?://|\S@\S|[?]token", raw):
+        raise ValueError("unrecognized metadata in provider report")
+    (OUT / "providers.json").write_text(raw + "\n")
+
+
+if __name__ == "__main__":
+    if not __debug__ or len(sys.argv) != 2 or sys.argv[1] not in (OV, CUDA):
+        raise SystemExit("python tools/compare-providers <OpenVINOExecutionProvider or CUDAExecutionProvider>")
+    main(sys.argv[1])

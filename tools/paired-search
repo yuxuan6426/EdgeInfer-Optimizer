@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Both EPs, both workloads and all confirmation rounds share this worker.
+set -euo pipefail
+ep="${1:?execution provider required}"
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE
+export TOKENIZERS_PARALLELISM=false PYTHONHASHSEED=6426 PYTHONUNBUFFERED=1
+export HF_HUB_DISABLE_TELEMETRY=1 OLIVE_DISABLE_TELEMETRY=1
+if [[ "$ep" == CUDAExecutionProvider ]]; then
+    libs=$(python - <<'PY'
+from pathlib import Path
+import sysconfig
+print(":".join(str(p) for p in sorted((Path(sysconfig.get_path("purelib"))/"nvidia").glob("*/lib"))))
+PY
+)
+    export LD_LIBRARY_PATH="$libs:${LD_LIBRARY_PATH:-/usr/local/nvidia/lib64}"
+    nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
+    timeout -k 5s 320s python tools/provider-probe "$ep"
+elif [[ "$ep" == OpenVINOExecutionProvider ]]; then
+    timeout -k 5s 300s python sources.py
+else
+    exit 2
+fi
+for task in image text; do
+    timeout -k 5s 200s python models.py "$task"
+done
+timeout -k 10s 1500s python tools/compare-providers "$ep"
+sha256sum out/providers.json
+if [[ "${GITHUB_ACTIONS:-false}" == true ]]; then
+    python - <<'PY'
+from pathlib import Path
+from hashlib import sha256
+s = Path("out/providers.json").read_text().rstrip("\n")
+for i in range(0, len(s), 2200):
+    print("PAIRED_RECORD", i, s[i:i + 2200])
+print("PAIRED_HASH", len(s), sha256((s + "\n").encode()).hexdigest())
+PY
+fi

@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Run inside a disposable Python environment on the benchmark worker.
+set -euo pipefail
+ep="${1:?execution provider required}"
+case "$ep" in
+  OpenVINOExecutionProvider) extra=('onnxruntime-openvino==1.24.1');;
+  CUDAExecutionProvider) extra=(-r environments/cuda12.lock);;
+  *) echo "unsupported provider" >&2; exit 2;;
+esac
+export PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
+python -c 'import sys; assert sys.prefix != sys.base_prefix, "activate a temporary virtual environment"'
+timeout -k 5s 170s python -m pip install --quiet --no-deps --only-binary=:all: \
+    --index-url https://download.pytorch.org/whl/cpu torch==2.8.0+cpu
+# The chosen ORT wheel includes the CPU provider. Never overlay two ORT wheels.
+root=$(mktemp -d)
+trap 'rm -f "$root/direct.txt"; rmdir "$root"' EXIT
+grep -v '^onnxruntime==' requirements.txt > "$root/direct.txt"
+timeout -k 5s 400s python -m pip install --quiet --only-binary=:all: \
+    --index-url https://pypi.org/simple --retries 2 --timeout 45 \
+    -c requirements-cpu.lock -r "$root/direct.txt" "${extra[@]}"
+python -m pip check
+python - "$ep" <<'PY'
+import importlib.metadata as m
+import onnxruntime as ort
+import sys
+from search import configurations
+dist = sorted(d.name for d in m.distributions() if d.name.lower().startswith("onnxruntime"))
+print("RUNTIME", dist, ort.__version__, ort.get_available_providers())
+assert len(dist) == 1 and sys.argv[1] in ort.get_available_providers()
+assert len(list(configurations(["fp32", "rewrite", "int8"], levels=(99,)))) == 6
+PY
