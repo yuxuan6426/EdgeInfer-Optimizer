@@ -29,3 +29,27 @@ if timeout -k 5s 640s python tools/diagnose-range; then
 else
     echo RANGE_DIAGNOSTIC_INCOMPLETE
 fi
+if [[ -s out/range.json ]]; then
+    python - <<'PY'
+import json
+from pathlib import Path
+import re
+import runpy
+
+folder = Path("out")
+primary = folder / "providers.json"
+record = json.loads(primary.read_text())
+diagnostics = {}
+for name in ("range", "assignment"):
+    file = folder / (name + ".json")
+    if file.is_file():
+        diagnostics[name] = json.loads(file.read_text())
+record["diagnostic"] = diagnostics
+runpy.run_path("tools/review-range")["verify_nested"](record)
+raw = json.dumps(record, separators=(",", ":"), allow_nan=False)
+if re.search(r"(?i)authorization|/home/|/data/|/content/|secret|bearer |https?://|\S@\S|[?]token", raw):
+    raise ValueError("unexpected field")
+primary.write_text(raw + "\n")
+PY
+    python tools/review-providers --require-gpu
+fi

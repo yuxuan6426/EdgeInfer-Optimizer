@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Reconstruct search-only quantization diagnostics without ORT or input tensors."""
+from math import isfinite
+import json
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from provider_evidence import CUDA, covered
+from review import correct, read
+
+FOOTPRINT = {"int8": (38, -127, 127), "reduced": (38, -64, 64), "uint8": (38, 0, 255)}
+PARTIAL = {"reduced-last2": (36, -64, 64), "reduced-edges": (24, -64, 64), "uint8-edges": (24, 0, 255)}
+
+
+def verify(r):
+    assert re.fullmatch(r"[a-f0-9]{40}", r["revision"])
+    baseline = ROOT / "results/cpu-51718178283"
+    split = read(baseline, "manifest")["splits"]["text"]["search"]
+    assert r["split"] == split
+    assert r["graphs"]["int8"]["sha256"] == read(baseline, "text-graphs")["int8"]["sha256"]
+    assert r["host"]["ort"] == "1.24.4" and r["host"]["numpy"] == "1.26.4"
+    assert len(r["synthetic"]) == 3
+    for row, (dtype, weight) in zip(r["synthetic"], [("int8", 127), ("int8", 63), ("uint8", 127)]):
+        assert (row["dtype"], row["weight"]) == (dtype, weight)
+        assert row["expected"] == 255 * weight * 768 and row["count"] == 64
+        assert 0 <= row["different"] <= 64
+        assert row["observed_min"] <= row["observed_max"]
+        assert (row["different"] == 0) == (row["observed_min"] == row["observed_max"] == row["expected"])
+        if row["observed_min"] == row["observed_max"] != row["expected"]:
+            assert row["different"] == 64
+    expected = dict(FOOTPRINT)
+    if set(r["graphs"]) & set(PARTIAL):
+        expected.update(PARTIAL)
+    assert set(r["graphs"]) == set(expected)
+    for name, (n, lo, hi) in expected.items():
+        row = r["graphs"][name]
+        assert re.fullmatch(r"[0-9a-f]{64}", row["sha256"]) and row["bytes"] > 0
+        assert row["matmuls"] == n and row.get("excluded", 0) == 38 - n
+        assert row["weight_type"] == ("int8" if lo < 0 else "uint8")
+        assert (row["weight_low"], row["weight_high"]) == (lo, hi)
+    size = split["count"]
+    hits = r["reference"]["hits"]
+    truth = correct(hits, size)
+    assert r["reference"]["correct"] == truth
+    assert set(r["search"]) == {k+"-g99" for k in expected} | {"int8-g1"}
+    for key, item in r["search"].items():
+        score = correct(item["hits"], size)
+        assert isfinite(item["max_abs"]) and item["max_abs"] >= 0
+        assert score == item["correct"]
+        assert item["changed"] == sum(a != b for a, b in zip(hits, item["hits"]))
+        assert item["quality"] == ("pass" if (truth-score)*100 <= size else "keep_fp32")
+        widths = item["by_width"]
+        assert set(widths) == set(map(str, split["widths"]))
+        assert all(0 <= row[k] <= row["n"] for row in widths.values() for k in ("reference", "candidate"))
+        for k, total in [("n", size), ("reference", truth), ("candidate", score)]:
+            assert sum(row[k] for row in widths.values()) == total
+    print("RANGE_REVIEW", r["host"]["cpu"], truth, [row["different"] for row in r["synthetic"]],
+          {k: v["correct"] for k, v in r["search"].items()})
+
+
+def verify_nested(record):
+    if "diagnostic" not in record:
+        return
+    d = record["diagnostic"]
+    r = d["range"]
+    verify(r)
+    env = record["environment"]
+    assert r["revision"] == env["revision"]
+    assert r["host"]["cpu"] == env["cpu"] and r["host"]["arch"] == env["arch"]
+    text = record["tasks"]["text"]
+    assert text["graphs"]["int8"]["sha256"] == r["graphs"]["int8"]["sha256"]
+    for name, item in [("fp32", r["reference"]), ("int8", r["search"]["int8-g99"])]:
+        assert item["hits"] == text["screen"]["candidates"][name + "-t1-g99"]["hits"]
+    if "assignment" in d:
+        a = d["assignment"]
+        assert a["graph"] == r["graphs"]["int8"]["sha256"] and a["split"] == r["split"]
+        assert a["provider"] == CUDA and a["revision"] == env["revision"]
+        state, reasons = covered(a["trace"], CUDA, "text", r["split"]["widths"])
+        assert state == a["state"] and json.loads(json.dumps(reasons)) == a["reasons"]
+        print("INT8_ASSIGNMENT_REVIEW", state, reasons)
+
+
+if __name__ == "__main__":
+    for source in sys.argv[1:]:
+        data = json.loads(Path(source).read_text())
+        if "environment" in data:
+            verify_nested(data)
+        else:
+            verify(data)

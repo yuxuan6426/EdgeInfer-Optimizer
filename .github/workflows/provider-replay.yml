@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/provider-replay.yml'
       - 'evidence/providers/**'
+      - 'evidence/range/**'
+      - 'tools/review-range'
       - 'tools/review-providers'
       - 'tools/test-provider-replay'
       - 'tools/test-provider'
@@ -43,6 +45,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          for raw in evidence/range/*.json; do
+            stem=$(basename "$raw" .json)
+            (cd evidence/range && sha256sum -c "$stem.sha256")
+            python tools/review-range "$raw"
+          done
           for raw in evidence/providers/*.json; do
             stem=$(basename "$raw" .json)
             (cd evidence/providers && sha256sum -c "$stem.sha256")
@@ -51,6 +58,7 @@ jobs:
               t4-*) python tools/review-providers --require-gpu "$raw" ;;
               *) exit 2 ;;
             esac
+            python tools/review-range "$raw"
             python tools/test-provider-replay "$raw"
             report="$RUNNER_TEMP/$stem"
             python tools/report-providers "$raw" "$report" --emit
