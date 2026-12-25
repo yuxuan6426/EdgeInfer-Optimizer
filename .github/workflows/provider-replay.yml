@@ -1,0 +1,55 @@
+name: Replay paired provider evidence
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/provider-replay.yml'
+      - 'evidence/providers/**'
+      - 'tools/review-providers'
+      - 'tools/test-provider-replay'
+      - 'tools/test-provider'
+      - 'tools/report-providers'
+      - 'provider_evidence.py'
+      - 'review.py'
+      - 'report.py'
+      - 'results/providers/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: providers-evidence-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11.18'
+      - name: Record the worker class without account or host identifiers
+        shell: bash
+        run: |
+          set -eu
+          python -c 'import os, platform; print("MACHINE", platform.machine(), "affinity", len(os.sched_getaffinity(0)))'
+          LC_ALL=C lscpu | grep -E '^(Architecture:|Model name:|Vendor ID:)' || true
+      - name: Reject incomplete, mixed and misleading provider evidence
+        run: python tools/test-provider
+      - name: Verify paired raw records and reject evidence mutations
+        shell: bash
+        run: |
+          set -euo pipefail
+          for raw in evidence/providers/*.json; do
+            stem=$(basename "$raw" .json)
+            (cd evidence/providers && sha256sum -c "$stem.sha256")
+            case "$stem" in
+              openvino-*) python tools/review-providers "$raw" ;;
+              t4-*) python tools/review-providers --require-gpu "$raw" ;;
+              *) exit 2 ;;
+            esac
+            python tools/test-provider-replay "$raw"
+          done

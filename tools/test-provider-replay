@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Negative controls for the standard-library reconstruction on actual records."""
+from contextlib import redirect_stdout
+from copy import deepcopy
+from io import StringIO
+import json
+from pathlib import Path
+import runpy
+import sys
+
+if not __debug__:
+    raise RuntimeError("requires assertions")
+verify = runpy.run_path(str(Path(__file__).with_name("review-providers")))["review"]
+record = json.loads(Path(sys.argv[1]).read_text())
+
+
+def deny(case, change, require_gpu=False):
+    copy = deepcopy(record)
+    change(copy)
+    with redirect_stdout(StringIO()):
+        try:
+            verify(copy, require_gpu)
+        except (AssertionError, KeyError, ValueError, TypeError):
+            pass
+        else:
+            raise AssertionError("wrongly accepted " + case)
+    print("DENIED", case)
+
+
+def task(data):
+    return data["tasks"]["text"]
+
+
+def target(data):
+    return next(k for k in task(data)["screen"]["finalists"] if k.startswith("alt-"))
+
+
+def profile(data):
+    t = task(data)["screen"]["candidates"][target(data)]
+    return t["timing"]["by_width"]
+
+
+def round_one(data):
+    return task(data)["selection"]["tested"][target(data)][0]["rounds"][0]
+
+
+def quality(data):
+    return task(data)["holdout"]["checked"]["fp32-t1-g99"]
+
+
+verify(record)
+if record["environment"]["device"]["type"] == "CPU":
+    deny("cpu-cannot-satisfy-gpu", lambda d: None, True)
+deny("wrong-input", lambda d: d["manifest"]["splits"]["text"]["search"].update(sha256="0"*64))
+deny("missing-width", lambda d: profile(d).pop("64"))
+deny("registration-only", lambda d: profile(d)["32"].update(executed={}))
+deny("cpu-core-fallback", lambda d: profile(d)["16"]["executed"].update({"CPUExecutionProvider/MatMul": 1}))
+deny("missing-round", lambda d: task(d)["selection"]["tested"][target(d)][0]["rounds"].pop())
+deny("invalid-time", lambda d: round_one(d)["a"].__setitem__(0, 0))
+deny("unbalanced-order", lambda d: round_one(d).update(order="a"*len(round_one(d)["a"])))
+deny("wrong-grid", lambda d: task(d)["screen"]["candidates"][target(d)]["config"].update(threads=9))
+deny("fabricated-count", lambda d: quality(d).update(correct=0))
+deny("changed-winner", lambda d: task(d)["holdout"].update(winner="unmeasured"))
+deny("missing-task", lambda d: d["tasks"].pop("image"))
+print("MUTATION_CHECKS_PASS")
