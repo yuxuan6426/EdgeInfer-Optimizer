@@ -31,3 +31,8 @@ jobs:
           timeout 40s python smoke.py
           test -s smoke.json
           cat smoke.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Replay immutable public records and test the percentile boundary
+        run: timeout 90s python replay.py
+      - name: Inspect model and evaluation-set provenance
+        if: always()
+        run: timeout 110s python origins.py
