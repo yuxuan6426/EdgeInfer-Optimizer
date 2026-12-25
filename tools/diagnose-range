@@ -70,13 +70,19 @@ def stress(dtype, weight):
 
 
 def exclusions(path, variant):
-    # The public file has 38 constant-right-hand-side MatMuls in graph order.
+    # Dynamic ORT quantization normalizes two Gemm nodes before testing exclusions.
     # Use positions so neither labels nor activations choose the nodes.
     if variant not in ("reduced-last2", "reduced-edges", "uint8-edges"):
         return []
-    graph = onnx.load(path, load_external_data=False).graph
+    from onnxruntime.quantization.onnx_model import ONNXModel
+
+    model = ONNXModel(onnx.load(path, load_external_data=False))
+    assert sum(n.op_type == "Gemm" for n in model.graph().node) == 2
+    model.replace_gemm_with_matmul()
+    graph = model.graph()
     weights = {t.name for t in graph.initializer}
     nodes = [n.name for n in graph.node if n.op_type == "MatMul" and n.input[1] in weights]
+    print("RANGE_LINEAR_NODES", len(nodes), len(set(nodes)), sum(not n for n in nodes), flush=True)
     assert len(nodes) == len(set(nodes)) == 38 and all(nodes)
     return nodes[-2:] if variant == "reduced-last2" else nodes[:6] + nodes[-8:]
 
