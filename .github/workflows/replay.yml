@@ -6,6 +6,7 @@ on:
       - 'results/**'
       - '.github/workflows/replay.yml'
       - 'tools/check_reports'
+      - 'tools/check_portability'
       - 'examples/cpu.json'
       - 'review.py'
       - 'report.py'
@@ -13,7 +14,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: edgeinfer-cpu
+  group: edgeinfer-replay-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   replay:
@@ -30,10 +31,12 @@ jobs:
       - name: Verify hashes, recompute verdicts and check static reports
         run: |
           set -eu
+          grep -m1 'model name' /proc/cpuinfo || true
           for run in results/cpu-*; do
             (cd "$run"; sha256sum -c SOURCE.SHA256)
             (cd "$run"; sha256sum -c SHA256SUMS)
             timeout 30s python report.py "$run"
             timeout 30s python tools/check_reports "$run"
           done
+          timeout 30s python tools/check_portability
           git diff --exit-code -- results

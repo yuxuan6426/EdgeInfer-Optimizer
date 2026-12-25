@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Replay the frozen cross-architecture discrepancy with the standard library."""
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from review import read, verify
+
+BASE = "fp32-t1-g99"
+TEXT = "int8-t2-g99"
+ARM = Path("results/cpu-51727569530")
+X64 = Path("results/cpu-51727569593")
+
+
+def check():
+    ref = read(X64, "environment")
+    target = read(ARM, "environment")
+    assert ref["arch"] == "x86_64" and target["arch"] == "aarch64"
+    for field in ("revision", "python", "dependencies", "lock_sha256", "affinity_count"):
+        assert ref[field] == target[field]
+    a = read(ARM, "manifest")
+    b = read(X64, "manifest")
+    assert a["seed"] == b["seed"] and a["files"] == b["files"]
+    for task in ("image", "text"):
+        for split in ("cal", "search", "holdout"):
+            assert a["splits"][task][split] == b["splits"][task][split]
+        graphs = [read(f, task + "-graphs") for f in (X64, ARM)]
+        for variant in ("fp32", "int8"):
+            print("IDENTITY", task, variant, graphs[0][variant]["sha256"] == graphs[1][variant]["sha256"])
+    assert read(X64, "text-graphs")["int8"]["sha256"] == read(ARM, "text-graphs")["int8"]["sha256"]
+    for f, correct, decision in [(X64, 395, TEXT), (ARM, 392, BASE)]:
+        assert verify(f)["text"] == decision
+        pair = read(f, "text-selection")
+        assert pair["frozen"] == TEXT
+        h = read(f, "text-holdout")["checked"]
+        assert h[BASE]["correct"] == 397 and h[BASE]["n"] == 437
+        for key in (TEXT, "int8-t1-g99"):
+            assert h[key]["correct"] == correct and h[key]["n"] == 437
+        print("PORTABILITY", f.name, correct, "of", 437, "winner", decision)
+    for key in (BASE, "int8-t1-g99", TEXT):
+        a, b = [read(folder, "text-holdout")["checked"][key]["hits"]
+                for folder in (X64, ARM)]
+        print("AGREEMENT", key, "different correctness indicators", sum(x != y for x, y in zip(a, b)))
+
+
+if __name__ == "__main__":
+    check()
