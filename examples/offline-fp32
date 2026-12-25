@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Replay the two FP32 holdouts without network access or the optimization stack."""
+import json
+from pathlib import Path
+import platform
+import sys
+
+if not __debug__:
+    raise SystemExit("Run with assertions enabled.")
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from review import read
+
+PREVIEW = ROOT / "results/cpu-51718178283"
+RECEIPT = ROOT / "evidence/cpu/inkstone-fp32.json"
+BASE = "fp32-t1-g99"
+
+
+def check_receipt():
+    # Validate recorded counts and ordered split IDs. No new inference here.
+    data = json.loads(RECEIPT.read_text())
+    splits = read(PREVIEW, "manifest")["splits"]
+    assert data["architecture"] == "aarch64" and data["provider"] == "CPUExecutionProvider"
+    assert data["status"] == "EDGE_ORT_BOTH_PASS"
+    assert set(data["tasks"]) == {"image", "text"}
+    for task, row in data["tasks"].items():
+        ref = read(PREVIEW, task + "-holdout")["checked"][BASE]
+        assert row["correct"] == ref["correct"] and row["count"] == ref["n"]
+        assert row["ordered_split_sha256"] == splits[task]["holdout"]["sha256"]
+        assert row["loop_seconds"] > 0
+    print("OFFLINE_RECEIPT_PASS", data["architecture"])
+    return data
+
+
+def run(data):
+    import numpy as np
+    import onnxruntime as ort
+    from sources import CPU, FILES, WORK, feed, fingerprint, rows, verified
+    from worker import BASE as CONFIG, session
+
+    assert ort.__version__ == data["runtime"] and np.__version__ == data["numpy"]
+    print("OFFLINE_HOST", platform.machine(), platform.python_version(), ort.__version__, flush=True)
+    source = read(PREVIEW, "manifest")
+    assert set(FILES) == set(source["files"])
+    for name, (_, digest) in FILES.items():
+        if digest != source["files"][name]["sha256"] or not verified(WORK/name, digest):
+            raise SystemExit("Missing or mismatched in work/: " + name)
+    for task, row in data["tasks"].items():
+        samples = rows(task)["holdout"]
+        assert len(samples) == row["count"] and fingerprint(samples) == row["ordered_split_sha256"]
+        model = session(task, dict(CONFIG, threads=2))
+        assert model.get_providers() == [CPU]
+        hits = []
+        for _, tensors, truth in samples:
+            y, = model.run(None, feed(task, model, tensors))
+            assert y.shape == (1, 10 if task == "image" else 2) and np.isfinite(y).all()
+            hits.append("1" if int(y.argmax()) == truth else "0")
+        del model
+        reference = read(PREVIEW, task + "-holdout")["checked"][BASE]["hits"]
+        differences = sum(a != b for a, b in zip(hits, reference))
+        print("OFFLINE_FP32", task, hits.count("1"), len(hits), "different", differences, flush=True)
+        if hits.count("1") != row["correct"] or differences:
+            raise SystemExit("Review changed FP32 predictions on this host")
+    print("OFFLINE_BOTH_PASS")
+
+
+if __name__ == "__main__":
+    receipt = check_receipt()
+    if len(sys.argv) == 1:
+        run(receipt)
+    elif sys.argv[1:] != ["--check-receipt"]:
+        raise SystemExit("Use no options to evaluate both holdouts, or --check-receipt.")

@@ -1,0 +1,70 @@
+name: Offline FP32 holdout check
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'examples/offline-fp32'
+      - 'environments/offline-cpu.lock'
+      - 'evidence/cpu/inkstone-fp32.json'
+      - 'sources.py'
+      - 'worker.py'
+      - '.github/workflows/offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ubuntu-24.04, ubuntu-24.04-arm]
+    env:
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_WAIT_POLICY: PASSIVE
+      TOKENIZERS_PARALLELISM: 'false'
+      PYTHONUNBUFFERED: '1'
+      PYTHONHASHSEED: '6426'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      OLIVE_DISABLE_TELEMETRY: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      PIP_NO_CACHE_DIR: '1'
+    if: github.event.repository.private == false
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11.15'
+      - name: Record the worker class without account or host identifiers
+        shell: bash
+        run: |
+          set -eu
+          python -c 'import os, platform; print("MACHINE", platform.machine(), "affinity", len(os.sched_getaffinity(0)))'
+          LC_ALL=C lscpu | grep -E '^(Architecture:|Model name:|Vendor ID:)' || true
+      - name: Check the aggregate receipt before preparing inputs
+        run: python examples/offline-fp32 --check-receipt
+      - name: Stage only the execution wheels and six pinned files
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/offline"
+          source "$RUNNER_TEMP/offline/bin/activate"
+          timeout 120s python -m pip install --no-deps --only-binary=:all: -r environments/offline-cpu.lock
+          if python examples/offline-fp32 > "$RUNNER_TEMP/absence.log" 2>&1; then exit 1; fi
+          grep -F 'Missing or mismatched in work/' "$RUNNER_TEMP/absence.log"
+          timeout 240s python - <<'PY'
+          from sources import FILES, WORK, fetch
+          WORK.mkdir(exist_ok=True)
+          for name in FILES:
+              fetch(name)
+              print("STAGED", name)
+          PY
+      - name: Reconstruct both FP32 outcomes offline
+        run: |
+          source "$RUNNER_TEMP/offline/bin/activate"
+          timeout 225s python examples/offline-fp32

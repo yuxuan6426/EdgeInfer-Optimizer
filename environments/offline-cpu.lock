@@ -1,0 +1,8 @@
+# Minimal execution-only packages for the isolated holdout check.
+numpy==1.26.4
+onnxruntime==1.24.4
+pyarrow==22.0.0
+tokenizers==0.22.2
+flatbuffers==25.9.23
+protobuf==5.29.5
+packaging==25.0

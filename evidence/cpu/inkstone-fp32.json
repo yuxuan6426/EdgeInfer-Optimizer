@@ -1,0 +1,29 @@
+{
+  "platform": "Intern InkStone managed training",
+  "status": "EDGE_ORT_BOTH_PASS",
+  "date": "2026-12-25",
+  "architecture": "aarch64",
+  "vcpu": 4,
+  "memory_gb": 16,
+  "python": "3.11.15",
+  "runtime": "1.24.4",
+  "numpy": "1.26.4",
+  "provider": "CPUExecutionProvider",
+  "intra_threads": 2,
+  "inter_threads": 1,
+  "precision": "FP32",
+  "tasks": {
+    "image": {
+      "count": 5001,
+      "correct": 4953,
+      "ordered_split_sha256": "684aaf654590f04a45e765b0d566ede48af5ce0300b549e1822b7920707db1d6",
+      "loop_seconds": 0.88
+    },
+    "text": {
+      "count": 437,
+      "correct": 397,
+      "ordered_split_sha256": "a1d4cc2739dc84e53dc5c86fdba2f05ce2dbd17c438a1d979ffad9c60e6e8eca",
+      "loop_seconds": 36.624
+    }
+  }
+}

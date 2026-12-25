@@ -36,3 +36,18 @@ These observed cases are kept separate from the frozen 48 synthetic tests. Follo
 In the new image run, Neoverse-N2 selected the two-thread rewritten graph at 11.42% median gain. Its original graph with two threads also cleared the threshold. The first Neoverse trial had selected that original graph. Tuning decisions on this very short task can vary even when the held-out correct count stays at 4,953 of 5,001.
 
 Run `python tools/check_portability` after checking each folder's two checksum lists. It compares the held-out correctness of each example across runs and checks that the two repeat experiments used the same INT8 text graph and holdout. The image INT8 graphs differed across architectures in the first pair, so they cannot support a claim about running identical quantized image files.
+
+## A disconnected Arm worker
+
+A separate Intern InkStone managed training job completed on an aarch64 CPU with four cores and 16 GB of memory. The image label mentioned Python 3.10. Its interpreter reported 3.11.15. ONNX Runtime 1.24.4 issued an unknown CPU vendor warning. The job requested only the CPU provider and reported `EDGE_ORT_BOTH_PASS`. We have no measured processor model for this worker.
+
+| Original FP32 | Correct | Total time for the full evaluation loop |
+| --- | ---: | ---: |
+| MNIST | 4,953 / 5,001 | 0.880 s |
+| DistilBERT | 397 / 437 | 36.624 s |
+
+[Sanitized receipt](../evidence/cpu/inkstone-fp32.json) · [Reproduction](../examples/offline-fp32) · [Pinned wheel versions](../environments/offline-cpu.lock) · [Two-architecture check](../.github/workflows/offline.yml)
+
+The receipt transcribes the terminal success marker, counts, input fingerprints and aggregate loop times. It supplies no per-request percentiles, INT8 scores or individual prediction vector for this worker. The original job used a private staging wrapper. The public example reuses `sources.py` and `worker.py`, requires the same six input hashes and also compares the new worker's full correctness vectors against the CPU preview.
+
+From a verified repository root on an authorized remote machine, use `python examples/offline-fp32 --check-receipt` to validate the saved counts with just Python. To repeat inference, stage the six verified inputs under `work/` and the wheels matching the **actual** architecture and Python ABI on a connected worker. In a clean ephemeral Python 3.11 environment, install only the execution components with `python -m pip install --no-index --no-deps --find-links ready -r environments/offline-cpu.lock`. Then run `python examples/offline-fp32`. Missing or changed files stop the check without fetching replacements. Keep the private wheel cache, model weights and datasets outside Git. The example checks CPU inference only.
