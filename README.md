@@ -5,7 +5,7 @@
 
 **Which ONNX configuration would you actually deploy?** Compare the native Olive tuning mean, mean on a matched trace and single-request P95. Then confirm the finalists against FP32 on the same CPU. A smaller model can lose on both latency and accuracy.
 
-[中文说明](docs/zh.md) · [Changes](CHANGELOG.md) · [Protocol](docs/protocol.md) · [Inputs and licenses](THIRD_PARTY.md) · [Public-record example](examples/replay.json)
+[中文说明](docs/zh.md) · [Changes](CHANGELOG.md) · [Compute history](docs/compute.md) · [Protocol](docs/protocol.md) · [Inputs and licenses](THIRD_PARTY.md) · [Public-record example](examples/replay.json)
 
 ## CPU preview · two clean runs
 

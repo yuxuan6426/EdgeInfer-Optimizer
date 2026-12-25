@@ -2,7 +2,7 @@
 
 给定一个分类模型，什么时候值得从 FP32 切到 INT8？项目把同一组候选交给三种方法排序，再用配对复测、真实标签和算子执行记录检查推荐结论。
 
-[运行记录](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/workflows/cpu.yml) · [版本记录](../CHANGELOG.md) · [实验约定](protocol.md) · [数据与许可](../THIRD_PARTY.md) · [48 个预设样例](decisions.csv)
+[运行记录](https://github.com/yuxuan6426/EdgeInfer-Optimizer/actions/workflows/cpu.yml) · [版本记录](../CHANGELOG.md) · [逐次提交与算力](compute.md) · [实验约定](protocol.md) · [数据与许可](../THIRD_PARTY.md) · [48 个预设样例](decisions.csv)
 
 ## 两次独立验收
 
