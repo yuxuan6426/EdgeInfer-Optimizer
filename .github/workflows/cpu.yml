@@ -14,17 +14,28 @@ concurrency:
   group: edgeinfer-cpu
   cancel-in-progress: false
 jobs:
-  smoke:
+  cpu:
+    env:
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_WAIT_POLICY: PASSIVE
+      TOKENIZERS_PARALLELISM: 'false'
+      PYTHONUNBUFFERED: '1'
+      PYTHONHASHSEED: '6426'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      PIP_NO_CACHE_DIR: '1'
     if: github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: '3.11'
+          python-version: '3.11.18'
       - name: Verify the ORT CPU example numerically
         run: |
           timeout 120s python -m pip install -q --no-cache-dir --only-binary=:all: numpy==1.26.4 onnxruntime==1.24.4
@@ -33,6 +44,14 @@ jobs:
           cat smoke.json >> "$GITHUB_STEP_SUMMARY"
       - name: Replay immutable public records and test the percentile boundary
         run: timeout 90s python replay.py
-      - name: Inspect model and evaluation-set provenance
+      - name: Install CPU-only dependencies and validate their versions
+        run: |
+          timeout 180s python -m pip install --no-deps --only-binary=:all: --index-url https://download.pytorch.org/whl/cpu torch==2.8.0+cpu
+          timeout 300s python -m pip install --only-binary=:all: -r requirements.txt
+          python -m pip check
+          python -m pip list --format=freeze | sort | sed 's/^/DEP /'
+      - name: Verify pinned models, disjoint evaluation splits and label mapping
+        run: timeout 300s python sources.py
+      - name: Check upstream Olive search and metrics
         if: always()
-        run: timeout 110s python origins.py
+        run: timeout 60s python search.py
